@@ -17,7 +17,7 @@
 
 #if defined(_WIN32)
 #  include <winsock2.h>
-#else
+#elif !defined(MODBUS_CHERIOT)
 #  include <arpa/inet.h>
 #endif
 

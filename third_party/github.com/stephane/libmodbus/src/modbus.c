@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#ifndef _MSC_VER
+#if !defined(_MSC_VER) && !defined(MODBUS_CHERIOT)
 #include <unistd.h>
 #endif
 
@@ -79,7 +79,20 @@ const char *modbus_strerror(int errnum)
     case EMBBADSLAVE:
         return "Response not from requested slave";
     default:
+#ifdef MODBUS_CHERIOT
+        switch (errnum) {
+        case ETIMEDOUT: return "Connection timed out";
+        case ECONNRESET: return "Connection reset";
+        case ECONNREFUSED: return "Connection refused";
+        case EINVAL: return "Invalid argument";
+        case ENOMEM: return "Out of memory";
+        case EBADF: return "Connection is closed";
+        case EBUSY: return "Connection is in use";
+        default: return "System error";
+        }
+#else
         return strerror(errnum);
+#endif
     }
 }
 
@@ -98,7 +111,9 @@ void _error_print(modbus_t *ctx, const char *context)
 static void _sleep_response_timeout(modbus_t *ctx)
 {
     /* Response timeout is always positive */
-#ifdef _WIN32
+#if defined(MODBUS_CHERIOT)
+    modbus_cheriot_sleep(ctx->response_timeout.tv_sec, ctx->response_timeout.tv_usec);
+#elif defined(_WIN32)
     /* usleep doesn't exist on Windows */
     Sleep((ctx->response_timeout.tv_sec * 1000) + (ctx->response_timeout.tv_usec / 1000));
 #else
@@ -365,7 +380,11 @@ compute_data_length_after_meta(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
 int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
 {
     int rc;
+#ifdef MODBUS_CHERIOT
+    int restart_timeout = 1;
+#else
     fd_set rset;
+#endif
     struct timeval tv;
     struct timeval *p_tv;
     unsigned int length_to_read;
@@ -390,6 +409,7 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
         return -1;
     }
 
+#ifndef MODBUS_CHERIOT
     /* Add a file descriptor to the set */
     FD_ZERO(&rset);
     if (ctx->s < 0 || ctx->s >= FD_SETSIZE) {
@@ -400,6 +420,7 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
         return -1;
     }
     FD_SET(ctx->s, &rset);
+#endif
 
     /* We need to analyse the message step by step.  At the first step, we want
      * to reach the function code because all packets contain this
@@ -426,6 +447,11 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
     }
 
     while (length_to_read != 0) {
+#ifdef MODBUS_CHERIOT
+        rc = ctx->backend->recv_timed(
+            ctx, msg + msg_length, length_to_read, p_tv, restart_timeout, msg_length);
+        restart_timeout = 0;
+#else
         rc = ctx->backend->select(ctx, &rset, p_tv, length_to_read);
         if (rc == -1) {
             _error_print(ctx, "select");
@@ -458,6 +484,7 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
         }
 
         rc = ctx->backend->recv(ctx, msg + msg_length, length_to_read);
+#endif
         if (rc == 0) {
             errno = ECONNRESET;
             rc = -1;
@@ -532,6 +559,9 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
             /* If there is no character in the buffer, the allowed timeout
                interval between two consecutive bytes is defined by
                byte_timeout */
+#ifdef MODBUS_CHERIOT
+            restart_timeout = 1;
+#endif
             tv.tv_sec = ctx->byte_timeout.tv_sec;
             tv.tv_usec = ctx->byte_timeout.tv_usec;
             p_tv = &tv;

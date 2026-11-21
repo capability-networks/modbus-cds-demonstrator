@@ -18,7 +18,11 @@ typedef int ssize_t;
 #endif
 // clang-format on
 #include <config.h>
-#include <sys/types.h>
+#ifdef MODBUS_CHERIOT
+# include <stddef.h>
+#else
+# include <sys/types.h>
+#endif
 
 #include "modbus.h"
 
@@ -79,7 +83,12 @@ typedef struct _modbus_backend {
     int (*send_msg_pre)(uint8_t *req, int req_length);
     ssize_t (*send)(modbus_t *ctx, const uint8_t *req, int req_length);
     int (*receive)(modbus_t *ctx, uint8_t *req);
+#ifdef MODBUS_CHERIOT
+    ssize_t (*recv_timed)(modbus_t *ctx, uint8_t *rsp, int rsp_length,
+                          const struct timeval *timeout, int restart, int received);
+#else
     ssize_t (*recv)(modbus_t *ctx, uint8_t *rsp, int rsp_length);
+#endif
     int (*check_integrity)(modbus_t *ctx, uint8_t *msg, const int msg_length);
     int (*pre_check_confirmation)(modbus_t *ctx,
                                   const uint8_t *req,
@@ -89,7 +98,9 @@ typedef struct _modbus_backend {
     unsigned int (*is_connected)(modbus_t *ctx);
     void (*close)(modbus_t *ctx);
     int (*flush)(modbus_t *ctx);
+#ifndef MODBUS_CHERIOT
     int (*select)(modbus_t *ctx, fd_set *rset, struct timeval *tv, int msg_length);
+#endif
     void (*free)(modbus_t *ctx);
 } modbus_backend_t;
 
