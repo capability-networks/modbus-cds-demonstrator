@@ -1,4 +1,5 @@
 compartment("network_shim")
     add_files("network_shim.cc")
     add_includedirs(path.join(networkstackdir, "include"))
-    add_deps("freestanding", "locks", "NetAPI", "TCPIP")
+    apply_network_stack_defines(networkStack)
+    add_deps("freestanding", "locks", networkStack.netapi, networkStack.tcpip)

@@ -14,6 +14,7 @@ option("tls-sha384")
 
 
 compartment("TLS")
+  apply_network_stack_defines(networkStack)
   add_rules("cheriot.component-debug")
   add_options("tls-rsa", "tls-sha384")
   add_deps("randombytes")

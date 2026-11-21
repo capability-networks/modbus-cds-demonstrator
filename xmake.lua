@@ -15,6 +15,28 @@ option("modbus-network")
     set_description("Build the Modbus TCP backend for an Ethernet-capable board")
 option_end()
 
+option("modbus-network-prefix")
+    set_default("")
+    set_showmenu(true)
+    set_description("Prefix the network stack compartment names")
+option_end()
+
+option("modbus-dns-compartment")
+    set_default("")
+    set_showmenu(true)
+    set_description("Override the DNS compartment name")
+option_end()
+
+local prefix = get_config("modbus-network-prefix") or ""
+local dnsName = get_config("modbus-dns-compartment")
+local stack = {
+    tcpip = prefix .. "TCPIP",
+    netapi = prefix .. "NetAPI",
+    firewall = prefix .. "Firewall",
+    dns = dnsName and dnsName ~= "" and dnsName or (prefix .. "DNS"),
+}
+networkStack = stack
+
 local networkEnabled = has_config("modbus-network")
 if networkEnabled then
     includes(path.join(networkstackdir, "lib"))
@@ -28,7 +50,7 @@ compartment("cds_demo")
 firmware("modbus_cds_demo")
     add_deps("cds_demo")
     if networkEnabled then
-        add_deps("modbus_shim", "network_shim", "Firewall", "DNS", "atomic8", "debug")
+        add_deps("modbus_shim", "network_shim", stack.firewall, stack.dns, "atomic8", "debug")
         set_policy("build.warning", true)
     end
     on_load(function(target)
@@ -43,14 +65,14 @@ firmware("modbus_cds_demo")
         }
         if networkEnabled then
             table.insert(threads, {
-                compartment = "TCPIP",
+                compartment = stack.tcpip,
                 entry_point = "ip_thread_entry",
                 priority = 1,
                 stack_size = 0xe00,
                 trusted_stack_frames = 5
             })
             table.insert(threads, {
-                compartment = "Firewall",
+                compartment = stack.firewall,
                 entry_point = "ethernet_run_driver",
                 priority = 2,
                 stack_size = 0x1000,

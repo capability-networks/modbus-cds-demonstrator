@@ -6,6 +6,8 @@
 #include <compartment.h>
 #include <network_stack_instance.h>
 
+#include <network_stack_instance.h>
+
 /**
  * Unless specified otherwise, all APIs exposed in this header take IP
  * addresses and ports in network byte order.

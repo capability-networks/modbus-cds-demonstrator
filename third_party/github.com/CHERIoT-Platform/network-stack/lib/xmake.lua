@@ -30,11 +30,62 @@ rule("cheriot.define-network-git-description")
 		target:fileconfig_set(sourcefile, fileconfig)
 	end)
 
-includes("tcpip",
-         "netapi",
-         "sntp",
-         "mqtt",
-         "tls",
-         "dns",
-         "firewall")
+includes("tcpip", "netapi", "dns", "firewall")
 
+function apply_network_stack_defines(stack)
+  add_defines(
+    'CHERIOT_NET_TCPIP_COMPARTMENT="' .. stack.tcpip .. '"',
+    'CHERIOT_NET_NETAPI_COMPARTMENT="' .. stack.netapi .. '"',
+    'CHERIOT_NET_FIREWALL_COMPARTMENT="' .. stack.firewall .. '"',
+    'CHERIOT_NET_DNS_COMPARTMENT="' .. stack.dns .. '"'
+  )
+end
+
+local function configure_component_debug(name, sourceDefine)
+  add_rules("cheriot.component-debug")
+  -- The SDK derives a define from the target name. Sources use a stable name.
+  local targetDefine = "DEBUG_" .. name:upper()
+  if targetDefine ~= sourceDefine then
+    add_defines(sourceDefine .. "=" .. targetDefine)
+  end
+end
+
+function add_network_stack(stack)
+  debugOption(stack.tcpip)
+  debugOption(stack.netapi)
+
+  compartment(stack.dns)
+    apply_network_stack_defines(stack)
+    configure_dns()
+  target_end()
+
+  compartment(stack.tcpip)
+    apply_network_stack_defines(stack)
+    configure_component_debug(stack.tcpip, "DEBUG_TCPIP")
+    add_deps(stack.dns)
+    configure_tcpip()
+  target_end()
+
+  compartment(stack.netapi)
+    apply_network_stack_defines(stack)
+    configure_component_debug(stack.netapi, "DEBUG_NETAPI")
+    add_deps(stack.tcpip)
+    configure_netapi()
+  target_end()
+
+  compartment(stack.firewall)
+    apply_network_stack_defines(stack)
+    configure_firewall()
+  target_end()
+end
+
+networkStack = networkStack or {
+  tcpip = "TCPIP",
+  netapi = "NetAPI",
+  firewall = "Firewall",
+  dns = networkDnsCompartment or "DNS",
+}
+
+add_network_stack(networkStack)
+
+includes("sntp", "mqtt", "tls")
