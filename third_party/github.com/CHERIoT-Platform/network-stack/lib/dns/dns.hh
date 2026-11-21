@@ -4,6 +4,7 @@
 #pragma once
 #include <NetAPI.h>
 #include <compartment.h>
+#include <network_stack_instance.h>
 #include <timeout.h>
 
 /**
@@ -24,7 +25,8 @@
  *  - `-EAGAIN`: The lookup could not be completed at this time, e.g., because
  *               the DNS server cannot find a record for `hostname`.
  */
-__cheri_compartment("DNS") int network_host_resolve(Timeout        *timeout,
-                                                    const char     *hostname,
-                                                    bool            useIPv6,
-                                                    NetworkAddress *outAddress);
+int __cheri_compartment(CHERIOT_NET_DNS_COMPARTMENT)
+  network_host_resolve(Timeout        *timeout,
+                       const char     *hostname,
+                       bool            useIPv6,
+                       NetworkAddress *outAddress);

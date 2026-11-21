@@ -903,7 +903,8 @@ namespace
  * This must be called by the firewall exclusively (checked via rego), before
  * any other API of the DNS resolver.
  */
-__cheri_compartment("DNS") void initialize_dns_resolver(uint8_t *macAddress)
+void __cheri_compartment(CHERIOT_NET_DNS_COMPARTMENT)
+  initialize_dns_resolver(uint8_t *macAddress)
 {
 	Debug::log("Initializing the DNS resolver.");
 	memcpy(deviceMAC.data(), macAddress, 6);
@@ -923,7 +924,7 @@ __cheri_compartment("DNS") void initialize_dns_resolver(uint8_t *macAddress)
  * This does not currently work with DHCP lease renewal if the address of the
  * gateway changes, but neither does the firewall.
  */
-void __cheri_compartment("DNS")
+void __cheri_compartment(CHERIOT_NET_DNS_COMPARTMENT)
   dns_resolver_receive_frame(uint8_t *packet, size_t length)
 {
 	CHERIOT_DURING
@@ -1020,10 +1021,11 @@ void __cheri_compartment("DNS")
  * Resolve `hostname` to an IPv4 or IPv6 address. See documentation in
  * `dns.hh`.
  */
-__cheri_compartment("DNS") int network_host_resolve(Timeout        *timeout,
-                                                    const char     *hostname,
-                                                    bool            useIPv6,
-                                                    NetworkAddress *outAddress)
+int __cheri_compartment(CHERIOT_NET_DNS_COMPARTMENT)
+  network_host_resolve(Timeout        *timeout,
+                       const char     *hostname,
+                       bool            useIPv6,
+                       NetworkAddress *outAddress)
 {
 	CHERIOT_DURING
 	// Do not check the `hostname` and `outAddress` pointers -

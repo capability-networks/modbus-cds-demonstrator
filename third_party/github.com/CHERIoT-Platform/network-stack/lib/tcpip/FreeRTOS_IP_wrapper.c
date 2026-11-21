@@ -18,6 +18,8 @@ void ip_thread_start(void);
 #include <stdatomic.h>
 #include <unwind.h>
 
+#include <network_stack_instance.h>
+
 /**
  * Flag used to synchronize the network stack thread and user threads at
  * startup.
@@ -108,7 +110,7 @@ void ip_cleanup(void)
 
 extern void reset_network_stack_state(bool isIpThread);
 
-void __cheri_compartment("TCPIP") ip_thread_entry(void)
+void __cheri_compartment(CHERIOT_NET_TCPIP_COMPARTMENT) ip_thread_entry(void)
 {
 	FreeRTOS_printf(("ip_thread_entry\n"));
 

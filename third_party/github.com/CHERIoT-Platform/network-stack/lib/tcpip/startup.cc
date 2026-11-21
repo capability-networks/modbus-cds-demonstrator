@@ -10,6 +10,7 @@
 
 #include <debug.hh>
 #include <tcpip-internal.h>
+#include <network_stack_instance.h>
 
 using Debug = ConditionalDebug<false, "TCP/IP Stack startup">;
 
@@ -73,7 +74,7 @@ namespace
 
 } // namespace
 
-void __cheri_compartment("TCPIP") network_start()
+void __cheri_compartment(CHERIOT_NET_TCPIP_COMPARTMENT) network_start()
 {
 	// Guard aginst multiple calls
 	uint32_t expected = Uninitialised;
