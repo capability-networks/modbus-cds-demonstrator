@@ -1,5 +1,7 @@
 #include "modbus_parser.h"
 
+#include "policy_enforcement.h"
+
 #include <allocator.h>
 #include <cheri.hh>
 #include <errno.h>
@@ -114,7 +116,7 @@ namespace
 	}
 }
 
-int modbus_parse_request(const uint8_t *pdu, size_t length, ModbusOperation *out)
+int modbus_parse_and_check(const uint8_t *pdu, size_t length)
 {
 	using namespace CHERI;
 	if (length == 0 || length > MODBUS_MAX_PDU_LENGTH)
@@ -148,14 +150,7 @@ int modbus_parse_request(const uint8_t *pdu, size_t length, ModbusOperation *out
 		return -EBADMSG;
 	}
 
-	const Capability outputCapability{out};
-	if (heap_claim_ephemeral(&timeout, out) != 0 ||
-	    !check_pointer<PermissionSet{Permission::Store}>(out, sizeof(request)) ||
-	    outputCapability.address() < outputCapability.base() ||
-	    outputCapability.bounds() < static_cast<ptrdiff_t>(sizeof(request)))
-	{
-		return -EINVAL;
-	}
-	memcpy(out, &request, sizeof(request));
-	return 0;
+	auto *operation = static_cast<const ModbusOperation *>(cheri_permissions_and(
+	  cheri_bounds_set(&request, sizeof(request)), CHERI_PERM_LOAD));
+	return modbus_policy_check_operation(operation);
 }

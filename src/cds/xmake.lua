@@ -8,5 +8,17 @@ compartment("modbus_parser")
     add_defines("MODBUS_CHERIOT")
     -- Keep libmodbus diagnostics on the SDK's fprintf implementation.
     add_cflags("-fno-builtin-fprintf", {force = true})
-    add_deps("freestanding", "string", "stdio")
+    add_deps("policy_enforcement", "freestanding", "string", "stdio")
+target_end()
+
+compartment("policy_decision")
+    set_default(false)
+    add_files("policy_decision.cc")
+target_end()
+
+compartment("policy_enforcement")
+    set_default(false)
+    add_files("policy_enforcement.cc")
+    add_includedirs(path.join(os.projectdir(), "src/modbus"), libmodbus)
+    add_deps("policy_decision", "freestanding", "compartment_helpers")
 target_end()
