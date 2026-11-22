@@ -6,7 +6,11 @@ option_end()
 
 local sourceDir = path.absolute(os.scriptdir())
 
-function configure_firewall()
+-- The selected board header provides EthernetDevice and its hardware capabilities.
+function configure_firewall(ethernetHeader)
+  if ethernetHeader then
+    add_defines('CHERIOT_NET_ETHERNET_HEADER="' .. ethernetHeader .. '"')
+  end
   add_includedirs(path.join(sourceDir, "../../include"))
   add_rules("cheriot.network-stack.ipv6")
   on_load(function(target)

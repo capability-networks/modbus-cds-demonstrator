@@ -8,7 +8,10 @@
 #include <endianness.hh>
 #include <locks.hh>
 #include <platform-entropy.hh>
-#include <platform-ethernet.hh>
+#ifndef CHERIOT_NET_ETHERNET_HEADER
+#	define CHERIOT_NET_ETHERNET_HEADER <platform-ethernet.hh>
+#endif
+#include CHERIOT_NET_ETHERNET_HEADER
 #include <timeout.h>
 #include <timeout.hh>
 #include <vector>

@@ -35,7 +35,7 @@ includes("tcpip", "netapi", "dns", "firewall")
 function apply_network_stack_defines(stack)
   add_defines(
     'CHERIOT_NET_TCPIP_COMPARTMENT="' .. stack.tcpip .. '"',
-    'CHERIOT_NET_NETAPI_COMPARTMENT="' .. stack.netapi .. '"',
+    "CHERIOT_NET_NETAPI_SEALING_COMPARTMENT=" .. stack.netapi,
     'CHERIOT_NET_FIREWALL_COMPARTMENT="' .. stack.firewall .. '"',
     'CHERIOT_NET_DNS_COMPARTMENT="' .. stack.dns .. '"'
   )
@@ -75,7 +75,7 @@ function add_network_stack(stack)
 
   compartment(stack.firewall)
     apply_network_stack_defines(stack)
-    configure_firewall()
+    configure_firewall(stack.ethernet_header)
   target_end()
 end
 

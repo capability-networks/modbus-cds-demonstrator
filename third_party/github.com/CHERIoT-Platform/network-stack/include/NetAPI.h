@@ -160,7 +160,7 @@ typedef CHERI_SEALED(struct SealedSocket *) Socket;
 	DECLARE_AND_DEFINE_STATIC_SEALED_VALUE_EXPLICIT_TYPE(                      \
 	  struct ConnectionCapabilityState##name,                                  \
 	  ConnectionCapabilityState,                                               \
-	  NetAPI,                                                                  \
+	  CHERIOT_NET_NETAPI_SEALING_COMPARTMENT,                                  \
 	  NetworkConnectionKey,                                                    \
 	  name,                                                                    \
 	  connectionType,                                                          \
@@ -195,7 +195,7 @@ typedef CHERI_SEALED(struct SealedSocket *) Socket;
 	DECLARE_AND_DEFINE_STATIC_SEALED_VALUE_EXPLICIT_TYPE(                      \
 	  struct BindCapabilityState##name,                                        \
 	  BindCapabilityState,                                                     \
-	  NetAPI,                                                                  \
+	  CHERIOT_NET_NETAPI_SEALING_COMPARTMENT,                                  \
 	  NetworkBindKey,                                                          \
 	  name,                                                                    \
 	  isIPv6Binding,                                                           \
