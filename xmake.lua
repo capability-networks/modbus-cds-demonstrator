@@ -21,6 +21,12 @@ option("modbus-shared-ethernet")
     set_description("Enable the shared Ethernet driver")
 option_end()
 
+option("gateway-tls-credentials")
+    set_default("")
+    set_showmenu(true)
+    set_description("Path to the private credentials header for the enterprise HTTPS health endpoint")
+option_end()
+
 option("modbus-network-prefix")
     set_default("")
     set_showmenu(true)
@@ -41,7 +47,9 @@ local stack = {
     firewall = prefix .. "Firewall",
     dns = dnsName and dnsName ~= "" and dnsName or (prefix .. "DNS"),
 }
-local sharedEthernet = has_config("modbus-shared-ethernet")
+local credentials = get_config("gateway-tls-credentials") or ""
+local httpsEnabled = credentials ~= ""
+local sharedEthernet = httpsEnabled or has_config("modbus-shared-ethernet")
 local enterpriseStack
 if sharedEthernet then
     stack = {
@@ -74,8 +82,15 @@ if sharedEthernet then
     includes("src/network/shared_ethernet.lua")
     add_network_stack(enterpriseStack)
     add_network_starter("ot_network_start", stack)
-    add_network_starter("enterprise_network_start", enterpriseStack)
+    if httpsEnabled then
+        includes("src/cds/https_ingress.lua")
+        add_https_ingress(enterpriseStack, path.absolute(credentials))
+    else
+        add_network_starter("enterprise_network_start", enterpriseStack)
+    end
 end
+
+includes("src/cds")
 
 compartment("cds_demo")
     add_files("src/cds_demo/main.cc")
@@ -88,8 +103,13 @@ firmware("modbus_cds_demo")
         set_policy("build.warning", true)
     end
     if sharedEthernet then
-        add_deps("shared_ethernet", "ot_network_start", "enterprise_network_start",
+        add_deps("shared_ethernet", "ot_network_start",
                  enterpriseStack.netapi, enterpriseStack.firewall, enterpriseStack.dns)
+        if httpsEnabled then
+            add_deps("https_ingress", "modbus_parser")
+        else
+            add_deps("enterprise_network_start")
+        end
     end
     on_load(function(target)
         local threads = {
@@ -129,12 +149,13 @@ firmware("modbus_cds_demo")
                 stack_size = 0x1600,
                 trusted_stack_frames = 6
             })
-            for _, name in ipairs({"ot_network_start", "enterprise_network_start"}) do
+            local enterpriseStarter = httpsEnabled and "https_ingress" or "enterprise_network_start"
+            for _, name in ipairs({"ot_network_start", enterpriseStarter}) do
                 table.insert(threads, {
                     compartment = name,
-                    entry_point = "start_stack",
+                    entry_point = name == "https_ingress" and "https_ingress_run" or "start_stack",
                     priority = 1,
-                    stack_size = 0x1800,
+                    stack_size = name == "https_ingress" and 0x2800 or 0x1800,
                     trusted_stack_frames = 8
                 })
             end
