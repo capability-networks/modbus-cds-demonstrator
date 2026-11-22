@@ -41,17 +41,40 @@ local stack = {
     firewall = prefix .. "Firewall",
     dns = dnsName and dnsName ~= "" and dnsName or (prefix .. "DNS"),
 }
+local sharedEthernet = has_config("modbus-shared-ethernet")
+local enterpriseStack
+if sharedEthernet then
+    stack = {
+        tcpip = "OTTCPIP",
+        netapi = "OTNetAPI",
+        firewall = "OTFirewall",
+        dns = "OTDNS",
+        ethernet_header = path.absolute("src/cds_demo/ot_ethernet.hh"),
+        ethernet_dependency = "shared_ethernet",
+    }
+    enterpriseStack = {
+        tcpip = "EnterpriseTCPIP",
+        netapi = "EnterpriseNetAPI",
+        firewall = "EnterpriseFirewall",
+        dns = "EnterpriseDNS",
+        ethernet_header = path.absolute("src/cds_demo/enterprise_ethernet.hh"),
+        ethernet_dependency = "shared_ethernet",
+    }
+end
 networkStack = stack
 
-local sharedEthernet = has_config("modbus-shared-ethernet")
-local networkEnabled = has_config("modbus-network")
+local networkEnabled = sharedEthernet or has_config("modbus-network")
 if networkEnabled then
     includes(path.join(networkstackdir, "lib"))
     includes("src/modbus", "src/network")
 end
 
 if sharedEthernet then
+    includes("src/cds_demo/shared_ethernet.lua")
     includes("src/network/shared_ethernet.lua")
+    add_network_stack(enterpriseStack)
+    add_network_starter("ot_network_start", stack)
+    add_network_starter("enterprise_network_start", enterpriseStack)
 end
 
 compartment("cds_demo")
@@ -65,7 +88,8 @@ firmware("modbus_cds_demo")
         set_policy("build.warning", true)
     end
     if sharedEthernet then
-        add_deps("shared_ethernet")
+        add_deps("shared_ethernet", "ot_network_start", "enterprise_network_start",
+                 enterpriseStack.netapi, enterpriseStack.firewall, enterpriseStack.dns)
     end
     on_load(function(target)
         local threads = {
@@ -77,23 +101,27 @@ firmware("modbus_cds_demo")
                 trusted_stack_frames = 1
             }
         }
-        if networkEnabled then
+        local function add_stack_threads(instance)
             table.insert(threads, {
-                compartment = stack.tcpip,
+                compartment = instance.tcpip,
                 entry_point = "ip_thread_entry",
                 priority = 1,
-                stack_size = 0xe00,
-                trusted_stack_frames = 5
+                stack_size = sharedEthernet and 0x1600 or 0xe00,
+                trusted_stack_frames = sharedEthernet and 7 or 5
             })
             table.insert(threads, {
-                compartment = stack.firewall,
+                compartment = instance.firewall,
                 entry_point = "ethernet_run_driver",
                 priority = 2,
                 stack_size = 0x1000,
                 trusted_stack_frames = 5
             })
         end
+        if networkEnabled then
+            add_stack_threads(stack)
+        end
         if sharedEthernet then
+            add_stack_threads(enterpriseStack)
             table.insert(threads, {
                 compartment = "shared_ethernet",
                 entry_point = "shared_ethernet_run",
@@ -101,6 +129,15 @@ firmware("modbus_cds_demo")
                 stack_size = 0x1600,
                 trusted_stack_frames = 6
             })
+            for _, name in ipairs({"ot_network_start", "enterprise_network_start"}) do
+                table.insert(threads, {
+                    compartment = name,
+                    entry_point = "start_stack",
+                    priority = 1,
+                    stack_size = 0x1800,
+                    trusted_stack_frames = 8
+                })
+            end
         end
         target:values_set("threads", threads, {expand = false})
     end)
