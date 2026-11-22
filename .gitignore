@@ -53,3 +53,8 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Sonata demo TLS credentials
+key.pem
+cert.pem
+credentials.h
