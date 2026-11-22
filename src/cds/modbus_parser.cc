@@ -2,12 +2,10 @@
 
 #include "policy_enforcement.h"
 
-#include <allocator.h>
-#include <cheri.hh>
+#include "modbus_buffer.hh"
 #include <errno.h>
 #include <modbus-private.h>
 #include <string.h>
-#include <timeout.h>
 
 int modbus_cheriot_errno;
 
@@ -116,7 +114,7 @@ namespace
 	}
 }
 
-int modbus_parse_and_check(const uint8_t *pdu, size_t length)
+int modbus_parse_and_execute(const uint8_t *pdu, size_t length, ModbusReply *reply)
 {
 	using namespace CHERI;
 	if (length == 0 || length > MODBUS_MAX_PDU_LENGTH)
@@ -124,12 +122,7 @@ int modbus_parse_and_check(const uint8_t *pdu, size_t length)
 		return -EBADMSG;
 	}
 
-	Timeout timeout{0};
-	const Capability inputCapability{pdu};
-	if (heap_claim_ephemeral(&timeout, pdu) != 0 ||
-	    !check_pointer<PermissionSet{Permission::Load}>(pdu, length) ||
-	    inputCapability.address() < inputCapability.base() ||
-	    inputCapability.bounds() < static_cast<ptrdiff_t>(length))
+	if (!modbus_claim_buffer<Permission::Load>(pdu, length))
 	{
 		return -EINVAL;
 	}
@@ -152,5 +145,22 @@ int modbus_parse_and_check(const uint8_t *pdu, size_t length)
 
 	auto *operation = static_cast<const ModbusOperation *>(cheri_permissions_and(
 	  cheri_bounds_set(&request, sizeof(request)), CHERI_PERM_LOAD));
-	return modbus_policy_check_operation(operation);
+	ModbusReply response{};
+	if (!modbus_claim_buffer<Permission::Store>(reply, sizeof(response)))
+	{
+		return -EINVAL;
+	}
+	auto *out = static_cast<ModbusReply *>(cheri_permissions_and(
+	  cheri_bounds_set(&response, sizeof(response)), CHERI_PERM_STORE));
+	int result = modbus_enforce_operation(operation, out);
+	if (result != 0)
+	{
+		return result;
+	}
+	if (!modbus_claim_buffer<Permission::Store>(reply, sizeof(response)))
+	{
+		return -EINVAL;
+	}
+	memcpy(reply, &response, sizeof(response));
+	return 0;
 }

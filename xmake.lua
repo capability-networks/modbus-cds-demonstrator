@@ -91,6 +91,7 @@ if sharedEthernet then
 end
 
 includes("src/cds")
+includes("src/cds_demo/simulated_ot.lua")
 
 compartment("cds_demo")
     add_files("src/cds_demo/main.cc")

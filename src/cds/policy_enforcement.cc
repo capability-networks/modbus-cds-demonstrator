@@ -1,13 +1,12 @@
 #include "policy_enforcement.h"
 
+#include "modbus_buffer.hh"
+#include "modbus_egress.h"
 #include "policy_decision.h"
 
-#include <allocator.h>
-#include <cheri.hh>
 #include <errno.h>
 #include <modbus.h>
 #include <string.h>
-#include <timeout.h>
 
 namespace
 {
@@ -70,16 +69,11 @@ namespace
 	}
 }
 
-int modbus_policy_check_operation(const ModbusOperation *input)
+int modbus_enforce_operation(const ModbusOperation *input, ModbusReply *reply)
 {
 	using namespace CHERI;
-	Timeout timeout{0};
-	const Capability capability{input};
 	ModbusOperation operation{};
-	if (heap_claim_ephemeral(&timeout, input) != 0 ||
-	    !check_pointer<PermissionSet{Permission::Load}>(input, sizeof(operation)) ||
-	    capability.address() < capability.base() ||
-	    capability.bounds() < static_cast<ptrdiff_t>(sizeof(operation)))
+	if (!modbus_claim_buffer<Permission::Load>(input, sizeof(operation)))
 	{
 		return -EINVAL;
 	}
@@ -91,7 +85,27 @@ int modbus_policy_check_operation(const ModbusOperation *input)
 	}
 	auto *policyInput = static_cast<const ModbusOperation *>(cheri_permissions_and(
 	  cheri_bounds_set(&operation, sizeof(operation)), CHERI_PERM_LOAD));
-	return modbus_policy_decide(policyInput) == ModbusPolicyDecision::Allow
-	         ? 0
-	         : -EACCES;
+	if (modbus_policy_decide(policyInput) != ModbusPolicyDecision::Allow)
+	{
+		return -EACCES;
+	}
+
+	ModbusReply response{};
+	if (!modbus_claim_buffer<Permission::Store>(reply, sizeof(response)))
+	{
+		return -EINVAL;
+	}
+	auto *out = static_cast<ModbusReply *>(cheri_permissions_and(
+	  cheri_bounds_set(&response, sizeof(response)), CHERI_PERM_STORE));
+	int result = modbus_egress_execute(policyInput, out);
+	if (result != 0)
+	{
+		return result;
+	}
+	if (!modbus_claim_buffer<Permission::Store>(reply, sizeof(response)))
+	{
+		return -EINVAL;
+	}
+	memcpy(reply, &response, sizeof(response));
+	return 0;
 }

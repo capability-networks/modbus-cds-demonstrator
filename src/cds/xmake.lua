@@ -20,5 +20,16 @@ compartment("policy_enforcement")
     set_default(false)
     add_files("policy_enforcement.cc")
     add_includedirs(path.join(os.projectdir(), "src/modbus"), libmodbus)
-    add_deps("policy_decision", "freestanding", "compartment_helpers")
+    add_deps("policy_decision", "modbus_egress", "freestanding", "compartment_helpers")
 target_end()
+
+local gatewayDir = path.absolute(os.scriptdir())
+
+function add_modbus_egress(endpoint)
+    compartment("modbus_egress")
+        set_default(false)
+        add_files(path.join(gatewayDir, "modbus_egress.cc"))
+        add_defines('MODBUS_OT_ENDPOINT_COMPARTMENT="' .. endpoint .. '"')
+        add_deps(endpoint, "freestanding", "compartment_helpers")
+    target_end()
+end

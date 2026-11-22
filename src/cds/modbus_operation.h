@@ -21,3 +21,15 @@ struct ModbusOperation
 	uint16_t quantity;
 	uint16_t values[MaxWriteRegisters];
 };
+
+/// Pointer-free result. Reads return values; writes echo address and count.
+struct ModbusReply
+{
+	static constexpr size_t MaxReadRegisters = 125;
+
+	ModbusOperationKind kind;
+	uint8_t function;
+	uint16_t start;
+	uint16_t quantity;
+	uint16_t values[MaxReadRegisters];
+};
