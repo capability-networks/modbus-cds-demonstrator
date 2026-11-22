@@ -5,7 +5,8 @@ function add_https_ingress(stack, credentials)
     compartment("https_ingress")
         set_default(false)
         apply_network_stack_defines(stack)
-        add_deps(stack.netapi, stack.tcpip, "freestanding", "string", "randombytes")
+        add_deps(stack.netapi, stack.tcpip, "modbus_parser",
+                 "freestanding", "string", "stdio", "randombytes")
         add_includedirs(path.join(networkstackdir, "include"),
                         path.join(bearssl, "inc"), path.join(bearssl, "src"))
         add_defines("BR_INT128=0", "BR_UMUL128=0", "BR_USE_UNIX_TIME=0",

@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+inline constexpr size_t ModbusMaxPduLength = 253;
+
 enum class ModbusOperationKind : uint8_t
 {
 	ReadHoldingRegisters,

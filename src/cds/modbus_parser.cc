@@ -16,6 +16,7 @@ void modbus_cheriot_sleep(uint32_t, uint32_t) {}
 namespace
 {
 	constexpr size_t WriteDataOffset = 1 + 2 + 2 + 1;
+	static_assert(ModbusMaxPduLength == MODBUS_MAX_PDU_LENGTH);
 	static_assert(ModbusOperation::MaxWriteRegisters == MODBUS_MAX_WRITE_REGISTERS);
 
 	struct Input

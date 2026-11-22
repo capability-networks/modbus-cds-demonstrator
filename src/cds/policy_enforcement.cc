@@ -100,7 +100,8 @@ int modbus_enforce_operation(const ModbusOperation *input, ModbusReply *reply)
 	int result = modbus_egress_execute(policyInput, out);
 	if (result != 0)
 	{
-		return result;
+		// A malformed reply is an endpoint failure, distinct from a bad PDU.
+		return result == -EBADMSG ? -EPROTO : result;
 	}
 	if (!modbus_claim_buffer<Permission::Store>(reply, sizeof(response)))
 	{
