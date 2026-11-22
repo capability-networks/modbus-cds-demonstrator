@@ -7,7 +7,7 @@
 
 #include <stdlib.h>
 #include <thread.h>
-#include <time.h>
+#include <platform-time.h>
 
 int modbus_cheriot_errno;
 
@@ -47,9 +47,9 @@ namespace
 
 	uint64_t monotonic_microseconds()
 	{
-		timespec now{};
-		clock_gettime(CLOCK_MONOTONIC, &now);
-		return uint64_t(now.tv_sec) * 1000000 + now.tv_nsec / 1000;
+		uint64_t cycles = platform_monotonic_time_read();
+		return (cycles / CPU_TIMER_HZ) * 1000000 +
+		       (cycles % CPU_TIMER_HZ) * 1000000 / CPU_TIMER_HZ;
 	}
 
 	int translate(int result)
