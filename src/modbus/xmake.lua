@@ -6,3 +6,12 @@ compartment("modbus_shim")
     add_includedirs(".", libmodbus, path.join(networkstackdir, "include"))
     add_defines("MODBUS_CHERIOT")
     add_deps("network_shim", "freestanding", "string", "stdio", "time")
+    if gatewayOtTcp then
+        add_files(path.join(os.projectdir(), "src/cds/modbus_tcp_endpoint.cc"))
+        apply_network_stack_defines(networkStack)
+        add_defines('MODBUS_OT_ENDPOINT_COMPARTMENT="modbus_shim"',
+                    ("GATEWAY_OT_HOST=%q"):format(gatewayOtTcp.host),
+                    "GATEWAY_OT_UNIT=" .. gatewayOtTcp.unit)
+        add_cflags("-fno-builtin-fprintf", {force = true})
+        add_deps("locks", "compartment_helpers")
+    end

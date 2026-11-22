@@ -27,6 +27,30 @@ option("gateway-tls-credentials")
     set_description("Path to the private credentials header for the enterprise HTTPS health endpoint")
 option_end()
 
+option("gateway-ot-host")
+    set_default("")
+    set_showmenu(true)
+    set_description("OT Modbus TCP host on port 502. Omit to use the demo simulator")
+    after_check(function(option)
+        local host = option:value()
+        if host and host ~= "" and not host:match("^[%w%.:%-]+$") then
+            raise("gateway-ot-host must be a hostname or IP address")
+        end
+    end)
+option_end()
+
+option("gateway-ot-unit")
+    set_default("1")
+    set_showmenu(true)
+    set_description("Modbus unit ID for the configured OT host")
+    after_check(function(option)
+        local unit = tonumber(option:value())
+        if not unit or unit % 1 ~= 0 or unit < 1 or unit > 247 then
+            raise("gateway-ot-unit must be an integer from 1 to 247")
+        end
+    end)
+option_end()
+
 option("modbus-network-prefix")
     set_default("")
     set_showmenu(true)
@@ -49,7 +73,12 @@ local stack = {
 }
 local credentials = get_config("gateway-tls-credentials") or ""
 local httpsEnabled = credentials ~= ""
-local sharedEthernet = httpsEnabled or has_config("modbus-shared-ethernet")
+local otHost = get_config("gateway-ot-host") or ""
+local liveOt = otHost ~= ""
+if liveOt then
+    gatewayOtTcp = {host = otHost, unit = tonumber(get_config("gateway-ot-unit") or "1") or 0}
+end
+local sharedEthernet = httpsEnabled or liveOt or has_config("modbus-shared-ethernet")
 local enterpriseStack
 if sharedEthernet then
     stack = {
@@ -91,7 +120,11 @@ if sharedEthernet then
 end
 
 includes("src/cds")
-includes("src/cds_demo/simulated_ot.lua")
+if liveOt then
+    add_modbus_egress("modbus_shim")
+else
+    includes("src/cds_demo/simulated_ot.lua")
+end
 
 compartment("cds_demo")
     add_files("src/cds_demo/main.cc")
@@ -107,9 +140,12 @@ firmware("modbus_cds_demo")
         add_deps("shared_ethernet", "ot_network_start",
                  enterpriseStack.netapi, enterpriseStack.firewall, enterpriseStack.dns)
         if httpsEnabled then
-            add_deps("https_ingress", "modbus_parser")
+            add_deps("https_ingress")
         else
             add_deps("enterprise_network_start")
+        end
+        if httpsEnabled or liveOt then
+            add_deps("modbus_parser")
         end
     end
     on_load(function(target)
