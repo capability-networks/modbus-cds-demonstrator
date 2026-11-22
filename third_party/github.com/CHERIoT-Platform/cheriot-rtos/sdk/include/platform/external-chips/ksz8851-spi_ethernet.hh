@@ -204,9 +204,9 @@ namespace Ksz8851
 		static constexpr bool DebugDroppedFrames = true;
 
 		/**
-		 * Maxmium size of a single Ethernet frame.
+		 * Buffer size for a VLAN-tagged Ethernet frame, including FCS and SPI padding.
 		 */
-		static constexpr uint16_t MaxFrameSize = 1520;
+		static constexpr uint16_t MaxFrameSize = 1524;
 
 		/**
 		 * Helper for conditional debug logs and assertions.
