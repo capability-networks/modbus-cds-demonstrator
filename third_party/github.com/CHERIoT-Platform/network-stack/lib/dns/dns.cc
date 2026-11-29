@@ -1017,6 +1017,43 @@ void __cheri_compartment(CHERIOT_NET_DNS_COMPARTMENT)
 	CHERIOT_END_HANDLER
 }
 
+namespace
+{
+	bool parse_ipv4_literal(const char *text, uint32_t &address)
+	{
+		uint8_t octets[4];
+		for (unsigned i = 0; i < 4; ++i)
+		{
+			if (*text < '0' || *text > '9')
+			{
+				return false;
+			}
+			uint32_t octet = 0;
+			unsigned digits = 0;
+			do
+			{
+				octet = octet * 10 + (*text++ - '0');
+				if (++digits > 3 || octet > 255)
+				{
+					return false;
+				}
+			} while (*text >= '0' && *text <= '9');
+
+			octets[i] = static_cast<uint8_t>(octet);
+			if (i < 3 && *text++ != '.')
+			{
+				return false;
+			}
+		}
+		if (*text != '\0')
+		{
+			return false;
+		}
+		address = read_unaligned<uint32_t>(octets);
+		return true;
+	}
+} // namespace
+
 /**
  * Resolve `hostname` to an IPv4 or IPv6 address. See documentation in
  * `dns.hh`.
@@ -1034,6 +1071,10 @@ int __cheri_compartment(CHERIOT_NET_DNS_COMPARTMENT)
 	// string is derived from the sealed connection capability,
 	// we check this through auditing.
 	size_t length = strlen(hostname);
+	if (length == 0)
+	{
+		return -EINVAL;
+	}
 	// As per RFC 1035, the limit is 254 characters - 1 for the
 	// trailing dot.
 	size_t maxLength = 254;
@@ -1041,9 +1082,17 @@ int __cheri_compartment(CHERIOT_NET_DNS_COMPARTMENT)
 	{
 		maxLength--;
 	}
-	if ((length == 0) || (length > maxLength))
+	if (length > maxLength)
 	{
 		return -EINVAL;
+	}
+
+	uint32_t ipv4;
+	if (parse_ipv4_literal(hostname, ipv4))
+	{
+		outAddress->ipv4 = ipv4;
+		outAddress->kind = NetworkAddress::AddressKindIPv4;
+		return 0;
 	}
 
 	// Check if the DNS query packet template is fully
