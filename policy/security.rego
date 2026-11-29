@@ -1,8 +1,320 @@
-package cds_demo
+package my_policy
 
-# Combine built-in RTOS checks with custom project rules
+import rego.v1
+
 default allow := false
 
-allow {
-    data.rtos.valid
+# The Sail smoke build has no gateway network path.
+default sail_allow := false
+
+sail_allow if {
+	data.rtos.valid
+	count(object.keys(input.compartments) & gateway_compartments) == 0
+}
+
+allow if {
+	data.rtos.valid
+	count(violations) == 0
+}
+
+default simulated_allow := false
+
+simulated_allow if {
+	allow
+	endpoint == "simulated_ot"
+}
+
+default external_allow := false
+
+external_allow if {
+	allow
+	endpoint == "modbus_shim"
+}
+
+enterprise := {"EnterpriseTCPIP", "EnterpriseNetAPI", "EnterpriseFirewall", "EnterpriseDNS"}
+ot := {"OTTCPIP", "OTNetAPI", "OTFirewall", "OTDNS"}
+gateway_compartments := {"https_ingress", "modbus_parser", "policy_enforcement",
+	"policy_decision", "modbus_egress", "simulated_ot", "modbus_shim",
+	"network_shim", "shared_ethernet", "ot_network_start"} | enterprise | ot
+
+required_compartments := gateway_compartments - {"simulated_ot"}
+
+# The live build has no simulated endpoint. Both builds link the Modbus and
+# network shims, but only the live build may invoke them for a transaction.
+endpoint := "simulated_ot" if input.compartments.simulated_ot
+else := "modbus_shim"
+
+violations contains sprintf("missing compartment: %s", [name]) if {
+	some name in required_compartments
+	not input.compartments[name]
+}
+
+imports contains [owner, entry] if {
+	some owner, section in input.compartments
+	some entry in section.imports
+}
+
+calls contains [owner, entry.compartment_name, function] if {
+	some imported in imports
+	[owner, entry] := imported
+	entry.kind == "CompartmentExport"
+	function := split(entry.function, "(")[0]
+}
+
+# The linker also labels sealing-key imports as CompartmentExport. All other
+# entries of this kind must identify their call target for the graph checks.
+violations contains sprintf("unresolved compartment import: %s/%s", [owner, entry.export_symbol]) if {
+	some imported in imports
+	[owner, entry] := imported
+	entry.kind == "CompartmentExport"
+	not startswith(entry.export_symbol, "__export.sealing_type.")
+	not resolved_call(entry)
+}
+
+resolved_call(entry) if {
+	is_string(entry.compartment_name)
+	is_string(entry.function)
+}
+
+required_calls := flow | {
+	["https_ingress", "EnterpriseNetAPI", "network_socket_listen_tcp"],
+	["OTFirewall", "shared_ethernet", "SharedEthernet::port0_send"],
+	["OTFirewall", "shared_ethernet", "SharedEthernet::port0_receive"],
+	["EnterpriseFirewall", "shared_ethernet", "SharedEthernet::port1_send"],
+	["EnterpriseFirewall", "shared_ethernet", "SharedEthernet::port1_receive"],
+} | ot_connection_calls
+
+ot_connection_calls := {
+	["modbus_shim", "network_shim", "network_shim_connect"],
+	["network_shim", "OTNetAPI", "network_socket_connect_tcp"],
+} if endpoint == "modbus_shim"
+else := set()
+
+flow := {
+	["https_ingress", "modbus_parser", "modbus_parse_and_execute"],
+	["modbus_parser", "policy_enforcement", "modbus_enforce_operation"],
+	["policy_enforcement", "policy_decision", "modbus_policy_decide"],
+	["policy_enforcement", "modbus_egress", "modbus_egress_execute"],
+	["modbus_egress", endpoint, "modbus_ot_execute"],
+}
+
+violations contains sprintf("missing gateway call: %v", [edge]) if {
+	some edge in required_calls - calls
+}
+
+violations contains sprintf("unexpected gateway call: %v", [edge]) if {
+	some edge in calls
+	[caller, callee, _] := edge
+	some participant in [caller, callee]
+	participant in gateway_compartments
+	not allowed_call(edge)
+}
+
+allowed_call(edge) if edge in flow
+
+allowed_call([caller, callee, _]) if {
+	caller in gateway_compartments
+	callee in {"scheduler", "allocator"}
+}
+
+internal_network_callers := {
+	"network_socket_create_and_bind": "NetAPI",
+	"network_socket_connect_tcp_internal": "NetAPI",
+	"network_stack_receive_frame": "Firewall",
+	"dns_resolver_receive_frame": "Firewall",
+	"initialize_dns_resolver": "Firewall",
+	"network_host_resolve": "NetAPI",
+}
+
+violations contains sprintf("unexpected caller of internal network entry: %v", [edge]) if {
+	some edge in calls
+	[caller, callee, function] := edge
+	some prefix in {"Enterprise", "OT"}
+	callee in {concat("", [prefix, "TCPIP"]), concat("", [prefix, "DNS"])}
+	suffix := internal_network_callers[function]
+	caller != concat("", [prefix, suffix])
+}
+
+allowed_call([caller, callee, _]) if {
+	some stack in [enterprise, ot]
+	caller in stack
+	callee in stack
+}
+
+allowed_call([caller, "randombytes", "randombytes"]) if {
+	caller in {"https_ingress", "EnterpriseDNS", "OTDNS"}
+}
+
+allowed_call(["https_ingress", "EnterpriseNetAPI", "network_socket_listen_tcp"])
+
+allowed_call(["https_ingress", "EnterpriseTCPIP", function]) if {
+	function in {"network_start", "network_socket_accept_tcp", "network_socket_close",
+		"network_socket_receive_preallocated", "network_socket_send"}
+}
+
+allowed_call(["ot_network_start", "OTTCPIP", "network_start"])
+allowed_call(["network_shim", "OTNetAPI", "network_socket_connect_tcp"])
+
+allowed_call(["network_shim", "OTTCPIP", function]) if {
+	function in {"network_start", "network_socket_close",
+		"network_socket_receive_preallocated", "network_socket_send"}
+}
+
+allowed_call(["modbus_shim", "network_shim", function]) if {
+	endpoint == "modbus_shim"
+	function in {"network_shim_connect", "network_shim_close", "network_shim_flush",
+		"network_shim_receive", "network_shim_send"}
+}
+
+ethernet_port := {"OTFirewall": "port0", "EnterpriseFirewall": "port1"}
+
+allowed_call([caller, "shared_ethernet", function]) if {
+	prefix := ethernet_port[caller]
+	some operation in {"send", "receive", "event", "wait"}
+	function == sprintf("SharedEthernet::%s_%s", [prefix, operation])
+}
+
+allowed_call([caller, "shared_ethernet", "SharedEthernet::link_up"]) if ethernet_port[caller]
+
+# Prevent thread starts from bypassing the gateway call sequence.
+thread_entries := {
+	"https_ingress": "https_ingress_run()",
+	"ot_network_start": "start_stack()",
+	"EnterpriseTCPIP": "ip_thread_entry()",
+	"OTTCPIP": "ip_thread_entry()",
+	"EnterpriseFirewall": "ethernet_run_driver()",
+	"OTFirewall": "ethernet_run_driver()",
+	"shared_ethernet": "shared_ethernet_run()",
+}
+
+violations contains sprintf("unexpected gateway thread: %s/%s", [name, function]) if {
+	some thread in input.threads
+	name := thread.entry_point.compartment_name
+	function := thread.entry_point.function
+	name in gateway_compartments
+	function != object.get(thread_entries, name, "")
+}
+
+violations contains sprintf("expected one thread for %s/%s", [name, function]) if {
+	some name, function in thread_entries
+	count([thread | some thread in input.threads
+		thread.entry_point.compartment_name == name
+		thread.entry_point.function == function]) != 1
+}
+
+# The Sonata Ethernet SPI window is 0x80301000..0x80302000. Check overlap
+# as well as ownership so a wider or narrower capability cannot bypass this.
+ethernet_mmio(entry) if {
+	entry.kind == "MMIO"
+	entry.start < 2150637568
+	entry.start + entry.length > 2150633472
+}
+
+violations contains sprintf("Ethernet MMIO imported by %s", [owner]) if {
+	some imported in imports
+	[owner, entry] := imported
+	ethernet_mmio(entry)
+	owner != "shared_ethernet"
+}
+
+violations contains "shared_ethernet lacks the Sonata Ethernet SPI capability" if {
+	count([entry | some entry in input.compartments.shared_ethernet.imports
+		ethernet_mmio(entry)
+		entry.start == 2150633472
+		entry.length == 4096
+		entry.permits_load
+		entry.permits_store]) == 0
+}
+
+ethernet_interrupt(entry) if {
+	entry.kind == "SealedObject"
+	entry.sealing_type.compartment == "scheduler"
+	entry.sealing_type.key == "InterruptKey"
+	# EthernetInterrupt is interrupt 2 in the Sonata board description.
+	integer_from_hex_string(entry.contents, 0, 2) == 2
+}
+
+violations contains sprintf("Ethernet interrupt capability imported by %s", [owner]) if {
+	some imported in imports
+	[owner, entry] := imported
+	ethernet_interrupt(entry)
+	not allowed_ethernet_interrupt(owner, entry)
+}
+
+allowed_ethernet_interrupt("shared_ethernet", entry) if {
+	integer_from_hex_string(entry.contents, 2, 2) == 257 # wait and acknowledge
+}
+
+# The Sonata entropy source observes Ethernet interrupts without acknowledging them.
+allowed_ethernet_interrupt("randombytes", entry) if {
+	integer_from_hex_string(entry.contents, 2, 2) == 1 # wait only
+}
+
+violations contains "shared_ethernet lacks the Ethernet interrupt capability" if {
+	count([entry | some entry in input.compartments.shared_ethernet.imports
+		ethernet_interrupt(entry)
+		allowed_ethernet_interrupt("shared_ethernet", entry)]) == 0
+}
+
+violations contains sprintf("gateway shared-object import: %s/%s", [owner, entry.shared_object]) if {
+	some imported in imports
+	[owner, entry] := imported
+	owner in gateway_compartments
+	entry.kind == "SharedObject"
+}
+
+network_key_owners := {
+	"__export.sealing_type.EnterpriseNetAPI.NetworkBindKey": "EnterpriseNetAPI",
+	"__export.sealing_type.EnterpriseNetAPI.NetworkConnectionKey": "EnterpriseNetAPI",
+	"__export.sealing_type.EnterpriseTCPIP.Socket": "EnterpriseTCPIP",
+	"__export.sealing_type.OTNetAPI.NetworkBindKey": "OTNetAPI",
+	"__export.sealing_type.OTNetAPI.NetworkConnectionKey": "OTNetAPI",
+	"__export.sealing_type.OTTCPIP.Socket": "OTTCPIP",
+}
+
+violations contains sprintf("network sealing key imported by %s: %s", [owner, entry.export_symbol]) if {
+	some imported in imports
+	[owner, entry] := imported
+	expected_owner := network_key_owners[entry.export_symbol]
+	owner != expected_owner
+}
+
+socket_authorities contains [owner, entry] if {
+	some imported in imports
+	[owner, entry] := imported
+	entry.kind == "SealedObject"
+	entry.sealing_type.key in {"NetworkBindKey", "NetworkConnectionKey", "Socket"}
+}
+
+valid_socket_authority("https_ingress", entry) if {
+	entry.sealing_type.compartment == "EnterpriseNetAPI"
+	entry.sealing_type.key == "NetworkBindKey"
+	integer_from_hex_string(entry.contents, 0, 2) == 0 # IPv4, zero padding
+	integer_from_hex_string(entry.contents, 2, 2) == 443
+	integer_from_hex_string(entry.contents, 4, 2) == 1 # listener connection limit
+	integer_from_hex_string(entry.contents, 6, 2) == 0
+}
+
+valid_socket_authority("modbus_shim", entry) if {
+	endpoint == "modbus_shim"
+	entry.sealing_type.compartment == "OTNetAPI"
+	entry.sealing_type.key == "NetworkConnectionKey"
+	integer_from_hex_string(entry.contents, 0, 2) == 0 # TCP, zero padding
+	integer_from_hex_string(entry.contents, 2, 2) == 502
+	host := string_from_hex_string(entry.contents, 8)
+	regex.match("^[A-Za-z0-9.:%-]+$", host)
+	integer_from_hex_string(entry.contents, 4, 4) == count(host) + 1
+}
+
+violations contains sprintf("unexpected socket authority: %s/%s/%s",
+	[owner, entry.sealing_type.compartment, entry.sealing_type.key]) if {
+	some authority in socket_authorities
+	[owner, entry] := authority
+	not valid_socket_authority(owner, entry)
+}
+
+violations contains sprintf("expected one socket authority for %s", [owner]) if {
+	some owner in {"https_ingress", endpoint} - {"simulated_ot"}
+	count([authority | some authority in socket_authorities
+		authority[0] == owner]) != 1
 }

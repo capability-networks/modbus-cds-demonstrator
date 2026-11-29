@@ -9,43 +9,59 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        variant: [sail, sonata-simulated-ot, sonata-external-ot]
     container:
       image: ghcr.io/cheriot-platform/devcontainer:latest
       options: --user root
     env:
       XMAKE_ROOT: y
+      VARIANT: ${{ matrix.variant }}
 
     steps:
       - name: Checkout repository with submodules
         uses: actions/checkout@v4
         with:
-          submodules: true 
+          submodules: true
 
       - name: Configure and build with xmake
         run: |
-          xmake config --sdk=/cheriot-tools/
+          set -eu
+          set -- --sdk=/cheriot-tools/
+          if [ "$VARIANT" = sail ]; then
+            set -- "$@" --board=sail
+          else
+            tls_dir="$RUNNER_TEMP/sonata-demo-tls"
+            sh src/cds_demo/generate_tls_credentials.sh "$tls_dir"
+            set -- "$@" --board=sonata "--gateway-tls-credentials=$tls_dir/credentials.h"
+            if [ "$VARIANT" = sonata-external-ot ]; then
+              set -- "$@" --gateway-ot-host=192.0.2.10
+            fi
+          fi
+          xmake config "$@"
           xmake
 
-      - name: Add CHERIoT tools to PATH
-        run: echo "/cheriot-tools/bin" >> $GITHUB_PATH
-
-      - name: Run CHERIoT-Audit custom policy check
+      - name: Audit firmware privilege separation
         run: |
-          REPORT=$(ls build/cheriot/cheriot/release/*.json | head -n 1)
-          BOARD=$(find third_party -path "*/cheriot-rtos/sdk/boards/sail.json" | head -n 1)
-          RESULT=$(cheriot-audit \
-            --board "$BOARD" \
-            --firmware-report "$REPORT" \
-            -m /cheriot-tools/share/cheriot-audit \
-            -m policy/security.rego \
-            --query 'data.my_policy.allow')
-          echo "Policy result: $RESULT"
-          if [ "$RESULT" != "true" ]; then
-            echo "::error::CHERIoT-Audit policy check failed!"
-            cheriot-audit \
-              --board "$BOARD" \
-              --firmware-report "$REPORT" \
-              -m policy/security.rego \
-              --query 'data.my_policy'
+          set -eu
+          audit() {
+            /cheriot-tools/bin/cheriot-audit \
+              --board build/board.json \
+              --firmware-report build/cheriot/cheriot/release/modbus_cds_demo.json \
+              --module policy/security.rego \
+              --query "$1"
+          }
+
+          case "$VARIANT" in
+            sail) query='data.my_policy.sail_allow' ;;
+            sonata-simulated-ot) query='data.my_policy.simulated_allow' ;;
+            sonata-external-ot) query='data.my_policy.external_allow' ;;
+          esac
+
+          result=$(audit "$query")
+          echo "Policy result: $result"
+          if [ "$result" != true ]; then
+            audit '{"rtos_valid": data.rtos.valid, "endpoint": data.my_policy.endpoint, "violations": sort(data.my_policy.violations)}'
             exit 1
           fi
