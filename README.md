@@ -1,1 +1,78 @@
 [![CHERIoT CI Build](https://github.com/gcjenkinson/modbus-cds-demostrator/actions/workflows/build.yml/badge.svg)](https://github.com/gcjenkinson/modbus-cds-demostrator/actions/workflows/build.yml)
+
+# Modbus Cross-Domain Gateway Demonstrator
+
+This project demonstrates a compartmentalised gateway between an enterprise network and an operational technology (OT) network. It runs on CHERIoT and targets the lowRISC Sonata board.
+
+An enterprise client sends a Modbus protocol data unit (PDU) over HTTPS. The gateway parses the PDU, asks a separate policy compartment whether to allow the operation, and passes approved requests to the OT endpoint. The gateway returns the resulting Modbus PDU over HTTPS.
+
+## Architecture
+
+```text
+Enterprise client ── HTTPS ──> Ingress
+                                 │
+                                 ▼
+                           Modbus parser
+                                 │
+                                 ▼
+                         Policy enforcement <──> Policy decision
+                                 │
+                                 ▼
+                             OT endpoint
+                     ┌───────────┴───────────┐
+              Simulated registers     Modbus TCP egress
+                                             │
+                                             ▼
+                                       OT device
+```
+
+The parser validates the request format and extracts the operation. Policy enforcement receives the parsed operation and calls the policy decision compartment before invoking the OT endpoint. The current demo policy allows every successfully parsed operation, including supported writes.
+
+On Sonata, the enterprise and OT network stacks run in separate compartments. They share one physical Ethernet controller through a VLAN-aware driver. The driver is part of the trusted path for both networks. The demo uses tagged VLAN **200** for enterprise traffic and tagged VLAN **100** for OT traffic.
+
+## Build and run on Sonata
+
+Use the CHERIoT development toolchain with xmake, Python 3, and OpenSSL. From the repository root, generate a test certificate and build the HTTPS-enabled gateway:
+
+```sh
+sh src/cds_demo/generate_tls_credentials.sh /tmp/sonata-demo-tls
+xmake config --sdk=/cheriot-tools/ --board=sonata \
+  --gateway-tls-credentials=/tmp/sonata-demo-tls/credentials.h
+xmake
+xmake run
+```
+
+The credential script expects a new output directory. It creates a self-signed certificate for `sonata.test` and a private credentials header. Keep the generated files out of version control.
+
+Configure the Ethernet link to carry both demo VLANs as tagged traffic. With `--gateway-ot-host` omitted, the gateway uses an on-board simulation with 16 holding registers. To use a device or simulator on the OT VLAN, add `--gateway-ot-host=<host>` when configuring the build. The gateway connects on TCP port 502 and defaults to Modbus unit ID 1. Set `--gateway-ot-unit=<id>` to override it.
+
+## Try a request
+
+Set `ENTERPRISE_IP` to the board’s address on VLAN 200. First check HTTPS connectivity:
+
+```sh
+curl --http1.1 --cacert /tmp/sonata-demo-tls/cert.pem \
+  --resolve "sonata.test:443:$ENTERPRISE_IP" \
+  https://sonata.test/healthz
+```
+
+Then read two holding registers starting at address 0. The request body is a raw Modbus PDU, beginning with function code `0x03`.
+
+```sh
+printf '\003\000\000\000\002' |
+  curl --fail --silent --show-error --http1.1 \
+    --cacert /tmp/sonata-demo-tls/cert.pem \
+    --resolve "sonata.test:443:$ENTERPRISE_IP" \
+    -H 'Content-Type: application/octet-stream' \
+    --data-binary @- https://sonata.test/modbus |
+  od -An -tx1
+```
+
+With the on-board simulator in its initial state, the response is `03 04 10 00 10 01`.
+
+## Repository layout
+
+- `src/cds/` contains the HTTPS ingress, Modbus parser, policy compartments, and OT egress.
+- `src/cds_demo/` contains the simulated OT endpoint, demo VLAN configuration, and TLS credential script.
+- `src/network/` contains the shared Ethernet driver and network integration.
+- `src/modbus/` contains the libmodbus integration.
