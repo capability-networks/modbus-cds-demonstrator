@@ -6,6 +6,14 @@ This project demonstrates a compartmentalised gateway between an enterprise netw
 
 An enterprise client sends a Modbus protocol data unit (PDU) over HTTPS. The gateway parses the PDU, asks a separate policy compartment whether to allow the operation, and passes approved requests to the OT endpoint. The gateway returns the resulting Modbus PDU over HTTPS.
 
+## Demo scope
+
+This is a lab demonstrator of a compartmentalised Modbus gateway on CHERIoT and
+Sonata One. In the tested setup, an enterprise client reads holding registers
+from a PyModbus server on the OT VLAN. With `--gateway-read-only=y`, the gateway
+rejects register writes with HTTP 403. The default demo policy allows supported
+writes. Run the demonstrator on an isolated lab network.
+
 ## Architecture
 
 ```text
