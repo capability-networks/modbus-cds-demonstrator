@@ -88,6 +88,34 @@ The test checks the HTTPS health response, verifies the read of holding
 registers 0 and 1, and expects HTTP 400 for a truncated read request. It only
 sends reads and does not change register values.
 
+## Run an external OT simulator
+
+The PyModbus server provides the same 16 holding registers as the on-board
+simulator. Addresses 0–15 start at `0x1000`–`0x100f`. It supports reading
+holding registers and writing one or more registers. Restarting the server
+restores the initial values.
+
+On the host connected to OT VLAN 100, set `OT_IP` to that host's IPv4 address
+on the VLAN. Run these commands from the repository root with Python 3.10 or
+later.
+
+```sh
+python3 -m venv /tmp/sonata-ot-venv
+/tmp/sonata-ot-venv/bin/python -m pip install -r src/cds_demo/requirements-ot.txt
+/tmp/sonata-ot-venv/bin/python src/cds_demo/simulated_ot_server.py --bind "$OT_IP"
+```
+
+The server listens on TCP port 502 with unit ID 1 by default. If your OS
+restricts port 502, run the server with the privileges needed to bind it.
+For a loopback-only test, you can omit `--bind` and use `--port 1502`.
+Sonata's OT egress connects on port 502.
+
+Build the gateway with `--gateway-ot-host="$OT_IP"` and the usual HTTPS
+credentials. If you set a different server unit with `--unit`, set
+`--gateway-ot-unit` to the same value. Once both VLANs have IPv4 connectivity,
+you can run the same HTTPS smoke test before making any writes.
+Keep the Modbus TCP listener on the lab OT network.
+
 ## Repository layout
 
 - `src/cds/` contains the HTTPS ingress, Modbus parser, policy compartments, and OT egress.
