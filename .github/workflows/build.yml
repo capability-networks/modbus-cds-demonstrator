@@ -42,7 +42,7 @@ jobs:
           if [ "$RESULT" != "true" ]; then
             echo "::error::CHERIoT-Audit policy check failed!"
             cheriot-audit \
-              --board third_party/://github.com \
+              --board "$BOARD" \
               --firmware-report "$REPORT" \
               -m policy/security.rego \
               --query 'data.my_policy'

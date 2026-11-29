@@ -1,10 +1,8 @@
-package my_policy
-
-import future.keywords.if
+package cds_demo
 
 # Combine built-in RTOS checks with custom project rules
 default allow := false
 
-allow if {
+allow {
     data.rtos.valid
 }
