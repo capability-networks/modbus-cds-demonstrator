@@ -1,0 +1,28 @@
+name: CHERIoT CI Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/cheriot-platform/devcontainer:latest
+      options: --user root
+    env:
+      XMAKE_ROOT: y
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: true 
+
+      - name: Configure and build with xmake
+        run: |
+          xmake config --sdk=/cheriot-tools/
+          xmake
+
