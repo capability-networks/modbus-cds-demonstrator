@@ -116,6 +116,32 @@ credentials. If you set a different server unit with `--unit`, set
 you can run the same HTTPS smoke test before making any writes.
 Keep the Modbus TCP listener on the lab OT network.
 
+## Use the Modbus web client
+
+Using the Python environment for the external OT simulator, start the local
+web client with the certificate used to build Sonata's firmware.
+
+```sh
+/tmp/sonata-ot-venv/bin/python src/cds_demo/modbus_web_client.py \
+  --cert /tmp/sonata-demo-tls/cert.pem
+```
+
+Open `http://127.0.0.1:8080` and choose **Via Sonata HTTPS** or **Direct to OT
+device**. You can read holding registers or write one register at a time. By default it uses
+`192.168.1.248:443` for Sonata and `192.168.10.11:502`, unit 1, for the OT
+device. Use `--gateway-ip`, `--ot-ip`, `--ot-port`, or `--unit` if your lab
+uses different settings. Run the client without `sudo`.
+
+### Demonstrate a gateway policy denial
+
+Add `--gateway-read-only=y` when configuring the Sonata build. This policy
+allows holding-register reads and denies writes. Keep the external OT simulator
+running, select **Via Sonata HTTPS**, and try writing to a register in the
+simulator's range (0–15). The client will report **Blocked by the gateway
+policy (HTTP 403)**. The same write via **Direct to OT device** succeeds
+against the simulator. Use a direct read to check the value and restore it
+afterward if you want to repeat the smoke test.
+
 ## Repository layout
 
 - `src/cds/` contains the HTTPS ingress, Modbus parser, policy compartments, and OT egress.

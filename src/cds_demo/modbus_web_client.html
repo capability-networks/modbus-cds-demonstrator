@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modbus register client</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font: 16px system-ui, sans-serif;
+    background: #101d1b;
+    color: #eef6f2;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; }
+  main { max-width: 52rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 4rem); }
+  header { border-bottom: 1px solid #3c554f; margin-bottom: 2rem; }
+  header p { color: #a9e2cd; font-size: .95rem; margin: 0 0 .6rem; }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); margin: 0 0 1.2rem; line-height: 1.05; }
+  h2 { font-size: 1.2rem; margin: 0 0 .75rem; }
+  form { background: #172923; border: 1px solid #3c554f; border-radius: .75rem; padding: 1.2rem; }
+  fieldset { border: 0; padding: 0; margin: 0; }
+  legend, label { font-weight: 600; }
+  legend { margin-bottom: .55rem; }
+  .routes, .actions, .range { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .routes label, .actions label { display: flex; align-items: center; gap: .35rem; }
+  .actions { margin-top: .2rem; }
+  fieldset + fieldset { margin-top: 1.2rem; }
+  .range { margin: 1.25rem 0; }
+  .range label { flex: 1 1 11rem; display: grid; gap: .35rem; }
+  input[type="number"] {
+    color: inherit; background: #101d1b; border: 1px solid #68877d;
+    border-radius: .3rem; font: inherit; width: 100%; padding: .55rem .7rem;
+  }
+  input[type="radio"] { accent-color: #9ce7cc; }
+  button {
+    background: #9ce7cc; color: #102b22; font: inherit; font-weight: 700;
+    border: 0; border-radius: .35rem; padding: .65rem .95rem; cursor: pointer;
+  }
+  button:disabled { opacity: .7; cursor: wait; }
+  :focus-visible { outline: 2px solid #c4ffeb; outline-offset: 3px; }
+  #status { min-height: 1.5rem; margin: 1rem 0; color: #b7cec5; }
+  #status.error { color: #ffbdb2; }
+  table { width: 100%; border-collapse: collapse; text-align: left; }
+  th, td { padding: .55rem .65rem; border-bottom: 1px solid #3c554f; }
+  td { font: 1rem ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p>Sonata Modbus demonstrator</p>
+    <h1>Holding registers</h1>
+  </header>
+
+  <form id="register-form">
+    <fieldset>
+      <legend>Connection</legend>
+      <div class="routes">
+        <label><input type="radio" name="route" value="gateway" checked> Via Sonata HTTPS</label>
+        <label><input type="radio" name="route" value="ot"> Direct to OT device</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Operation</legend>
+      <div class="actions">
+        <label><input type="radio" name="action" value="read" checked> Read</label>
+        <label><input type="radio" name="action" value="write"> Write one register</label>
+      </div>
+    </fieldset>
+    <div class="range">
+      <label>Start address <input type="number" name="start" min="0" max="65535" value="0" required></label>
+      <label>Register count <input type="number" name="count" min="1" max="125" value="2" required></label>
+      <label hidden>New value (decimal) <input type="number" name="value" min="0" max="65535" value="4660" required disabled></label>
+    </div>
+    <button type="submit">Read registers</button>
+  </form>
+
+  <p id="status" role="status"></p>
+  <section id="results" hidden aria-labelledby="results-heading">
+    <h2 id="results-heading">Register values</h2>
+    <table>
+      <thead><tr><th scope="col">Address</th><th scope="col">Hex</th><th scope="col">Decimal</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</main>
+<script>
+  const form = document.querySelector("#register-form");
+  const button = form.querySelector("button");
+  const statusLine = document.querySelector("#status");
+  const results = document.querySelector("#results");
+  const table = results.querySelector("tbody");
+
+  function updateOperation() {
+    const writing = form.elements.action.value === "write";
+    form.elements.count.disabled = writing;
+    form.elements.count.closest("label").hidden = writing;
+    form.elements.value.disabled = !writing;
+    form.elements.value.closest("label").hidden = !writing;
+    button.textContent = writing ? "Write register" : "Read registers";
+  }
+
+  form.addEventListener("change", (event) => {
+    if (event.target.name === "action") updateOperation();
+  });
+  updateOperation();
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    button.disabled = true;
+    statusLine.className = "";
+    statusLine.textContent = fields.get("action") === "write" ? "Writing register…" : "Reading registers…";
+    results.hidden = true;
+    table.replaceChildren();
+
+    try {
+      const response = await fetch("/api/registers", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          route: fields.get("route"),
+          action: fields.get("action"),
+          start: Number(fields.get("start")),
+          count: Number(fields.get("count")),
+          value: Number(fields.get("value"))
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+
+      for (const [offset, value] of result.values.entries()) {
+        const row = table.insertRow();
+        for (const text of [result.start + offset, "0x" + value.toString(16).padStart(4, "0"), value]) {
+          row.insertCell().textContent = text;
+        }
+      }
+      const unit = result.values.length === 1 ? "register" : "registers";
+      statusLine.textContent = result.endpoint + " · " +
+        (result.action === "write" ? "Write acknowledged" : result.values.length + " " + unit);
+      results.hidden = false;
+    } catch (error) {
+      statusLine.className = "error";
+      statusLine.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

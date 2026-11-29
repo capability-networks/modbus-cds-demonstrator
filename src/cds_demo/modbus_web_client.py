@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Serve a local web client for the Sonata Modbus demonstrator."""
+
+import argparse
+from functools import partial
+from http.client import HTTPException, HTTPSConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address
+import json
+from pathlib import Path
+import socket
+import ssl
+import struct
+
+from pymodbus.client import ModbusTcpClient
+from pymodbus.exceptions import ModbusException
+
+
+class ReadError(Exception):
+    """The selected endpoint could not complete the requested operation."""
+
+
+class GatewayDenied(ReadError):
+    """The gateway policy rejected the operation."""
+
+
+class SonataConnection(HTTPSConnection):
+    def __init__(self, address, context):
+        super().__init__("sonata.test", port=443, timeout=10, context=context)
+        self.address = address
+        self.tls_context = context
+
+    def connect(self):
+        # Dial the board's IP while verifying the certificate for sonata.test.
+        with socket.create_connection((self.address, self.port), self.timeout) as raw:
+            self.sock = self.tls_context.wrap_socket(raw, server_hostname=self.host)
+
+
+def send_gateway(address, context, request):
+    connection = SonataConnection(address, context)
+    try:
+        connection.request(
+            "POST", "/modbus", request,
+            {"Content-Type": "application/octet-stream", "Connection": "close"},
+        )
+        response = connection.getresponse()
+        if response.status == 403:
+            raise GatewayDenied("Blocked by the gateway policy (HTTP 403).")
+        if response.status != 200:
+            raise ReadError(f"Sonata returned HTTP {response.status} {response.reason}.")
+        return response.read(254)
+    finally:
+        connection.close()
+
+
+def read_gateway(address, context, start, count):
+    pdu = send_gateway(address, context, struct.pack(">BHH", 3, start, count))
+    if len(pdu) != 2 + 2 * count or pdu[:2] != bytes((3, 2 * count)):
+        raise ReadError("Sonata returned an unexpected Modbus response.")
+    return list(struct.unpack(f">{count}H", pdu[2:]))
+
+
+def read_ot(address, port, unit, start, count):
+    with ModbusTcpClient(address, port=port, timeout=3, retries=0) as client:
+        response = client.read_holding_registers(start, count=count, device_id=unit)
+        if response.isError():
+            raise ReadError(f"OT device returned Modbus exception {response.exception_code}.")
+        if len(response.registers) != count:
+            raise ReadError("The OT device returned an unexpected register count.")
+        return response.registers
+
+
+def write_gateway(address, context, start, value):
+    pdu = struct.pack(">BHH", 6, start, value)
+    if send_gateway(address, context, pdu) != pdu:
+        raise ReadError("Sonata returned an unexpected write acknowledgement.")
+
+
+def write_ot(address, port, unit, start, value):
+    with ModbusTcpClient(address, port=port, timeout=3, retries=0) as client:
+        response = client.write_register(start, value, device_id=unit)
+        if response.isError():
+            raise ReadError(f"OT device returned Modbus exception {response.exception_code}.")
+        if response.address != start or response.registers != [value]:
+            raise ReadError("The OT device returned an unexpected write acknowledgement.")
+
+
+def operation(config, context, request):
+    if not isinstance(request, dict):
+        raise ValueError("Expected a JSON object.")
+    route = request.get("route")
+    start = request.get("start")
+    action = request.get("action", "read")
+    if route not in ("gateway", "ot"):
+        raise ValueError("Select a connection.")
+    if type(start) is not int or not 0 <= start <= 65535:
+        raise ValueError("Use a register address between 0 and 65535.")
+    if route == "gateway":
+        target = (str(config.gateway_ip), context)
+        read, write = read_gateway, write_gateway
+        endpoint = f"HTTPS · {config.gateway_ip}:443"
+    else:
+        target = (str(config.ot_ip), config.ot_port, config.unit)
+        read, write = read_ot, write_ot
+        endpoint = f"Modbus TCP · {config.ot_ip}:{config.ot_port} · unit {config.unit}"
+
+    if action == "read":
+        count = request.get("count")
+        if type(count) is not int or not 1 <= count <= 125 or start + count > 65536:
+            raise ValueError("Use a count of 1–125 within the address range.")
+        values = read(*target, start, count)
+    elif action == "write":
+        value = request.get("value")
+        if type(value) is not int or not 0 <= value <= 65535:
+            raise ValueError("Use a register value between 0 and 65535.")
+        write(*target, start, value)
+        values = [value]
+    else:
+        raise ValueError("Select a register operation.")
+    return {"action": action, "values": values, "start": start, "endpoint": endpoint}
+
+
+class WebClientHandler(BaseHTTPRequestHandler):
+    def __init__(self, *args, execute, page, **kwargs):
+        self.execute = execute
+        self.page = page
+        super().__init__(*args, **kwargs)
+
+    def send_bytes(self, status, content_type, body):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_json(self, status, payload):
+        self.send_bytes(status, "application/json", json.dumps(payload).encode())
+
+    def do_GET(self):
+        if self.path != "/":
+            self.send_error(404)
+            return
+        self.send_bytes(200, "text/html; charset=utf-8", self.page)
+
+    def do_POST(self):
+        if self.path != "/api/registers":
+            self.send_error(404)
+            return
+        port = self.server.server_port
+        host = self.headers.get("Host")
+        origin = self.headers.get("Origin")
+        if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or (
+            origin is not None and origin != f"http://{host}"
+        ):
+            self.send_json(403, {"error": "Open the web client on localhost."})
+            return
+        if self.headers.get_content_type() != "application/json":
+            self.send_json(415, {"error": "Expected JSON."})
+            return
+
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 1 <= size <= 1024:
+                raise ValueError("Invalid request size.")
+            request = json.loads(self.rfile.read(size))
+            result = self.execute(request)
+        except ValueError as exc:
+            self.send_json(400, {"error": str(exc)})
+        except GatewayDenied as exc:
+            self.send_json(403, {"error": str(exc)})
+        except (ReadError, OSError, HTTPException, ModbusException) as exc:
+            self.send_json(502, {"error": str(exc)})
+        else:
+            self.send_json(200, result)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gateway-ip", type=IPv4Address, default="192.168.1.248")
+    parser.add_argument("--cert", type=Path, required=True, help="Sonata's TLS certificate")
+    parser.add_argument("--ot-ip", type=IPv4Address, default="192.168.10.11")
+    parser.add_argument("--ot-port", type=int, default=502)
+    parser.add_argument("--unit", type=int, default=1)
+    parser.add_argument("--web-port", type=int, default=8080)
+    config = parser.parse_args()
+    if not 1 <= config.unit <= 247:
+        parser.error("--unit must be between 1 and 247")
+    if not all(1 <= port <= 65535 for port in (config.web_port, config.ot_port)):
+        parser.error("ports must be between 1 and 65535")
+    try:
+        context = ssl.create_default_context(cafile=str(config.cert))
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+    except OSError as exc:
+        parser.error(str(exc))
+
+    page = Path(__file__).with_name("modbus_web_client.html").read_bytes()
+    handler = partial(WebClientHandler, execute=partial(operation, config, context), page=page)
+    with ThreadingHTTPServer(("127.0.0.1", config.web_port), handler) as server:
+        print(f"Open http://127.0.0.1:{server.server_port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
