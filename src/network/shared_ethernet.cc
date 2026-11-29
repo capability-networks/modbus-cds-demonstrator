@@ -34,6 +34,7 @@ namespace
 	constexpr uint16_t Port0Vlan = SHARED_ETHERNET_PORT0_VLAN;
 	constexpr uint16_t Port1Vlan = SHARED_ETHERNET_PORT1_VLAN;
 	constexpr size_t HeaderLength = 14;
+	constexpr size_t MinimumFrameLength = 60; // Excludes the FCS.
 	constexpr size_t TagLength = 4;
 	constexpr size_t FcsLength = 4;
 	constexpr size_t QueueDepth = 2;
@@ -122,7 +123,7 @@ namespace
 
 	void enqueue(const uint8_t *bytes, size_t length)
 	{
-		if (length < HeaderLength + TagLength || length > MaxFrame + TagLength ||
+		if (length < MinimumFrameLength || length > MaxFrame + TagLength ||
 		    read16(bytes + 12) != VlanTag || !supported_protocol(read16(bytes + 16)))
 		{
 			return;
@@ -148,9 +149,17 @@ namespace
 			return;
 		}
 		auto &frame = interface->queue[(interface->head + interface->count) % QueueDepth];
-		frame.length = length - TagLength;
+		const size_t untaggedLength = length - TagLength;
 		memcpy(frame.bytes, bytes, 12);
 		memcpy(frame.bytes + 12, bytes + 16, length - 16);
+		// The firewall expects a minimum-length untagged Ethernet frame.
+		// A minimum-length tagged frame loses four bytes when we remove its tag.
+		frame.length = untaggedLength;
+		if (untaggedLength < MinimumFrameLength)
+		{
+			memset(frame.bytes + untaggedLength, 0, MinimumFrameLength - untaggedLength);
+			frame.length = MinimumFrameLength;
+		}
 		interface->count++;
 		interface->notify();
 	}
