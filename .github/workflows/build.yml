@@ -36,6 +36,7 @@ jobs:
           RESULT=$(cheriot-audit \
             --board "$BOARD" \
             --firmware-report "$REPORT" \
+            -m /cheriot-tools/share/cheriot-audit \
             -m policy/security.rego \
             --query 'data.my_policy.allow')
           echo "Policy result: $RESULT"
