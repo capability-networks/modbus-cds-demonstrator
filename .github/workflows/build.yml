@@ -26,3 +26,25 @@ jobs:
           xmake config --sdk=/cheriot-tools/
           xmake
 
+      - name: Add CHERIoT tools to PATH
+        run: echo "/cheriot-tools/bin" >> $GITHUB_PATH
+
+      - name: Run CHERIoT-Audit custom policy check
+        run: |
+          REPORT=$(ls build/cheriot/cheriot/release/*.json | head -n 1)
+          BOARD=$(find third_party -path "*/cheriot-rtos/sdk/boards/sail.json" | head -n 1)
+          RESULT=$(cheriot-audit \
+            --board "$BOARD" \
+            --firmware-report "$REPORT" \
+            -m policy/security.rego \
+            --query 'data.my_policy.allow')
+          echo "Policy result: $RESULT"
+          if [ "$RESULT" != "true" ]; then
+            echo "::error::CHERIoT-Audit policy check failed!"
+            cheriot-audit \
+              --board third_party/://github.com \
+              --firmware-report "$REPORT" \
+              -m policy/security.rego \
+              --query 'data.my_policy'
+            exit 1
+          fi
