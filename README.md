@@ -70,6 +70,19 @@ printf '\003\000\000\000\002' |
 
 With the on-board simulator in its initial state, the response is `03 04 10 00 10 01`.
 
+## Run the Sonata smoke test
+
+With the on-board simulator in its initial state, run the following from the
+repository root. Set `ENTERPRISE_IP` to the board's IPv4 address on VLAN 200.
+
+```sh
+sh src/cds_demo/smoke_test.sh "$ENTERPRISE_IP" /tmp/sonata-demo-tls/cert.pem
+```
+
+The test checks the HTTPS health response, verifies the read of holding
+registers 0 and 1, and expects HTTP 400 for a truncated read request. It only
+sends reads and does not change register values.
+
 ## Repository layout
 
 - `src/cds/` contains the HTTPS ingress, Modbus parser, policy compartments, and OT egress.
