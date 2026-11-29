@@ -57,6 +57,13 @@ ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
 	         ? ModbusPolicyDecision::Allow
 	         : ModbusPolicyDecision::Deny;
 }
+#elif defined(GATEWAY_READ_ONLY)
+ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
+{
+	return operation->kind == ModbusOperationKind::ReadHoldingRegisters
+	         ? ModbusPolicyDecision::Allow
+	         : ModbusPolicyDecision::Deny;
+}
 #else
 ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *)
 {
