@@ -1,4 +1,4 @@
-[![CHERIoT CI Build](https://github.com/gcjenkinson/modbus-cds-demostrator/actions/workflows/build.yml/badge.svg)](https://github.com/gcjenkinson/modbus-cds-demostrator/actions/workflows/build.yml)
+[![CHERIoT CI Build](https://github.com/capability-networks/modbus-cds-demostrator/actions/workflows/build.yml/badge.svg)](https://github.com/capability-networks/modbus-cds-demostrator/actions/workflows/build.yml)
 
 # Modbus Cross-Domain Gateway Demonstrator
 
