@@ -76,6 +76,10 @@ function add_network_stack(stack)
   compartment(stack.firewall)
     apply_network_stack_defines(stack)
     configure_firewall(stack.ethernet_header)
+    if stack.trace then
+      add_defines("CHERIOT_NET_FIREWALL_TRACE")
+      add_deps("debug")
+    end
     if stack.ethernet_dependency then
       add_deps(stack.ethernet_dependency)
     end

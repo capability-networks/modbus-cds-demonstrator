@@ -7,6 +7,7 @@
 // #include <fail-simulator-on-error.h>
 #include <endianness.hh>
 #include <locks.hh>
+#include <network_stack_instance.h>
 #include <platform-entropy.hh>
 #ifndef CHERIOT_NET_ETHERNET_HEADER
 #	define CHERIOT_NET_ETHERNET_HEADER <platform-ethernet.hh>
@@ -18,7 +19,12 @@
 
 #include "protocol-headers.hh"
 
-using Debug = ConditionalDebug<false, "Firewall">;
+#ifdef CHERIOT_NET_FIREWALL_TRACE
+constexpr bool TraceFirewall = true;
+#else
+constexpr bool TraceFirewall = false;
+#endif
+using Debug = ConditionalDebug<TraceFirewall, CHERIOT_NET_FIREWALL_COMPARTMENT>;
 
 #include "firewall.hh"
 

@@ -1,5 +1,8 @@
 compartment("shared_ethernet")
     add_files("shared_ethernet.cc")
+    if has_config("gateway-network-trace") then
+        add_defines("SHARED_ETHERNET_RX_TRACE")
+    end
     if sharedEthernetVlans then
         add_defines("SHARED_ETHERNET_PORT0_VLAN=" .. sharedEthernetVlans[1],
                     "SHARED_ETHERNET_PORT1_VLAN=" .. sharedEthernetVlans[2])

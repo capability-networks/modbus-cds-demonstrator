@@ -4,6 +4,7 @@
 #include <allocator.h>
 #include <atomic>
 #include <cheri.hh>
+#include <debug.hh>
 #include <errno.h>
 #include <futex.h>
 #include <locks.hh>
@@ -29,6 +30,13 @@ namespace
 {
 	using namespace CHERI;
 	using namespace SharedEthernet;
+
+#ifdef SHARED_ETHERNET_RX_TRACE
+	constexpr bool TraceReceive = true;
+#else
+	constexpr bool TraceReceive = false;
+#endif
+	using RxDebug = ConditionalDebug<TraceReceive, "shared Ethernet RX">;
 
 	constexpr uint16_t VlanTag = 0x8100;
 	constexpr uint16_t Port0Vlan = SHARED_ETHERNET_PORT0_VLAN;
@@ -129,6 +137,8 @@ namespace
 			return;
 		}
 		uint16_t vlan = read16(bytes + 14) & 0x0fff;
+		RxDebug::log("tagged frame: VLAN {}, type {}, length {}",
+		             vlan, read16(bytes + 16), length);
 		Interface *interface;
 		if (vlan != 0 && vlan == Port0Vlan)
 		{
@@ -146,6 +156,7 @@ namespace
 		LockGuard guard{interface->lock};
 		if (interface->count == QueueDepth)
 		{
+			RxDebug::log("VLAN {} receive queue is full", vlan);
 			return;
 		}
 		auto &frame = interface->queue[(interface->head + interface->count) % QueueDepth];
@@ -178,11 +189,14 @@ namespace
 		    Capability{out}.address() < Capability{out}.base() ||
 		    Capability{out}.bounds() < frame.length)
 		{
+			RxDebug::log("could not write to firewall buffer");
 			return -EPERM;
 		}
 		memcpy(out, frame.bytes, frame.length);
 		interface.head = (interface.head + 1) % QueueDepth;
 		interface.count--;
+		RxDebug::log("delivered to firewall, type {}, length {}",
+		             read16(frame.bytes + 12), frame.length);
 		return frame.length;
 	}
 
@@ -225,6 +239,7 @@ void __cheri_compartment("shared_ethernet") shared_ethernet_run()
 				drained = true;
 				break;
 			}
+			RxDebug::log("controller frame length {}", frame->length);
 			// The KSZ8851 reports the received length including its FCS.
 			if (frame->length >= FcsLength)
 			{

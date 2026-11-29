@@ -46,6 +46,11 @@ The credential script expects a new output directory. It creates a self-signed c
 
 Configure the Ethernet link to carry both demo VLANs as tagged traffic. With `--gateway-ot-host` omitted, the gateway uses an on-board simulation with 16 holding registers. To use a device or simulator on the OT VLAN, add `--gateway-ot-host=<host>` when configuring the build. The gateway connects on TCP port 502 and defaults to Modbus unit ID 1. Set `--gateway-ot-unit=<id>` to override it.
 
+For UART diagnostics, add `--gateway-network-trace=y` to the xmake
+configuration and rebuild. This traces received Ethernet frames, VLAN handling,
+and decisions in both firewalls. The option defaults to off. The TCP/IP startup
+and IPv4 address messages are available with either setting.
+
 ## Try a request
 
 Set `ENTERPRISE_IP` to the board’s address on VLAN 200. First check HTTPS connectivity:

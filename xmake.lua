@@ -21,6 +21,12 @@ option("modbus-shared-ethernet")
     set_description("Enable the shared Ethernet driver")
 option_end()
 
+option("gateway-network-trace")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Trace shared Ethernet receive and firewall decisions on UART")
+option_end()
+
 option("gateway-tls-credentials")
     set_default("")
     set_showmenu(true)
@@ -65,7 +71,9 @@ option_end()
 
 local prefix = get_config("modbus-network-prefix") or ""
 local dnsName = get_config("modbus-dns-compartment")
+local networkTrace = has_config("gateway-network-trace")
 local stack = {
+    trace = networkTrace,
     tcpip = prefix .. "TCPIP",
     netapi = prefix .. "NetAPI",
     firewall = prefix .. "Firewall",
@@ -82,6 +90,7 @@ local sharedEthernet = httpsEnabled or liveOt or has_config("modbus-shared-ether
 local enterpriseStack
 if sharedEthernet then
     stack = {
+        trace = networkTrace,
         tcpip = "OTTCPIP",
         netapi = "OTNetAPI",
         firewall = "OTFirewall",
@@ -90,6 +99,7 @@ if sharedEthernet then
         ethernet_dependency = "shared_ethernet",
     }
     enterpriseStack = {
+        trace = networkTrace,
         tcpip = "EnterpriseTCPIP",
         netapi = "EnterpriseNetAPI",
         firewall = "EnterpriseFirewall",
