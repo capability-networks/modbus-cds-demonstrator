@@ -1,5 +1,11 @@
 local libmodbus = path.join(os.projectdir(), "third_party/github.com/stephane/libmodbus/src")
 
+option("gateway-regorus")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Use the experimental Regorus Modbus decision policy")
+option_end()
+
 compartment("modbus_parser")
     set_default(false)
     add_files("modbus_parser.cc", path.join(libmodbus, "modbus.c"),
@@ -14,6 +20,12 @@ target_end()
 compartment("policy_decision")
     set_default(false)
     add_files("policy_decision.cc")
+    if has_config("gateway-regorus") then
+        add_defines("GATEWAY_REGORUS", "CHERIOT_NO_AMBIENT_MALLOC")
+        add_files("policy_rego/Cargo.toml", {rule = "cheriot.rust.crate"})
+        add_values("cheriot.rust.crate.cargoflags", "--locked")
+        add_deps("freestanding", "softfloat64")
+    end
 target_end()
 
 compartment("policy_enforcement")
