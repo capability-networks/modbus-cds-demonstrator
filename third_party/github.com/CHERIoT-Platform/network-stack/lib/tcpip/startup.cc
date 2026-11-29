@@ -12,7 +12,7 @@
 #include <tcpip-internal.h>
 #include <network_stack_instance.h>
 
-using Debug = ConditionalDebug<false, "TCP/IP Stack startup">;
+using Debug = ConditionalDebug<true, CHERIOT_NET_TCPIP_COMPARTMENT " startup">;
 
 #include "../firewall/firewall.hh"
 
@@ -206,7 +206,12 @@ void vApplicationIPNetworkEventHook_Multi(eIPCallbackEvent_t eNetworkEvent,
 	{
 		if (pxEndPoint == &endpointIPv4)
 		{
-			Debug::log("IPv4 network up");
+			const uint32_t address = FreeRTOS_ntohl(pxEndPoint->ipv4_settings.ulIPAddress);
+			Debug::log("IPv4 network up at {}.{}.{}.{}",
+			           (address >> 24) & 0xff,
+			           (address >> 16) & 0xff,
+			           (address >> 8) & 0xff,
+			           address & 0xff);
 			setBit(StartupState::DoneIPv4);
 		}
 		else if constexpr (UseIPv6)
