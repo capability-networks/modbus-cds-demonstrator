@@ -13,7 +13,7 @@ from pymodbus.pdu import ExceptionResponse, ModbusPDU
 from pymodbus.server import StartTcpServer
 
 
-SUPPORTED_FUNCTIONS = {0x03, 0x06, 0x10}
+SUPPORTED_FUNCTIONS = {0x01, 0x02, 0x03, 0x04, 0x06, 0x10}
 INITIAL_REGISTERS = tuple(range(0x1000, 0x1010))
 
 
@@ -50,7 +50,12 @@ def main() -> None:
 
     # ModbusDeviceContext adds one to the zero-based wire address.
     registers = ModbusSequentialDataBlock(1, list(INITIAL_REGISTERS))
-    device = ModbusDeviceContext(hr=registers)
+    device = ModbusDeviceContext(
+        co=ModbusSequentialDataBlock(1, [True, False] * 8),
+        di=ModbusSequentialDataBlock(1, [False, True] * 8),
+        hr=registers,
+        ir=ModbusSequentialDataBlock(1, list(range(0x2000, 0x2010))),
+    )
     context = ModbusServerContext(devices={args.unit: device}, single=False)
     StartTcpServer(
         context=context,

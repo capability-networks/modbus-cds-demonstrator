@@ -181,7 +181,20 @@ namespace
 		out[0] = reply.function;
 		switch (reply.kind)
 		{
+			case ModbusOperationKind::ReadCoils:
+			case ModbusOperationKind::ReadDiscreteInputs:
+			{
+				if (reply.quantity == 0 || reply.quantity > ModbusReply::MaxReadBits)
+				{
+					return 0;
+				}
+				const size_t bytes = (reply.quantity + 7) / 8;
+				out[1] = bytes;
+				memcpy(out + 2, reply.packed_bits(), bytes);
+				return 2 + bytes;
+			}
 			case ModbusOperationKind::ReadHoldingRegisters:
+			case ModbusOperationKind::ReadInputRegisters:
 				if (reply.quantity == 0 || reply.quantity > ModbusReply::MaxReadRegisters)
 				{
 					return 0;

@@ -18,6 +18,7 @@ namespace
 	constexpr size_t WriteDataOffset = 1 + 2 + 2 + 1;
 	static_assert(ModbusMaxPduLength == MODBUS_MAX_PDU_LENGTH);
 	static_assert(ModbusOperation::MaxWriteRegisters == MODBUS_MAX_WRITE_REGISTERS);
+	static_assert(ModbusReply::MaxReadBits == MODBUS_MAX_READ_BITS);
 
 	struct Input
 	{
@@ -62,8 +63,14 @@ namespace
 	{
 		switch (function)
 		{
+			case MODBUS_FC_READ_COILS:
+				return ModbusOperationKind::ReadCoils;
+			case MODBUS_FC_READ_DISCRETE_INPUTS:
+				return ModbusOperationKind::ReadDiscreteInputs;
 			case MODBUS_FC_READ_HOLDING_REGISTERS:
 				return ModbusOperationKind::ReadHoldingRegisters;
+			case MODBUS_FC_READ_INPUT_REGISTERS:
+				return ModbusOperationKind::ReadInputRegisters;
 			case MODBUS_FC_WRITE_SINGLE_REGISTER:
 				return ModbusOperationKind::WriteSingleRegister;
 			case MODBUS_FC_WRITE_MULTIPLE_REGISTERS:
@@ -73,7 +80,7 @@ namespace
 		}
 	}
 
-	bool decode_register_operation(Input &input, ModbusOperation &request)
+	bool decode_operation(Input &input, ModbusOperation &request)
 	{
 		modbus_t ctx{};
 		ctx.backend = &backend;
@@ -93,14 +100,18 @@ namespace
 		}
 
 		request.quantity = read_u16(parsed + 3);
-		bool isRead = request.kind == ModbusOperationKind::ReadHoldingRegisters;
-		const uint16_t limit = isRead ? MODBUS_MAX_READ_REGISTERS : MODBUS_MAX_WRITE_REGISTERS;
+		const bool isWrite = request.kind == ModbusOperationKind::WriteMultipleRegisters;
+		const bool isBitRead = request.kind == ModbusOperationKind::ReadCoils ||
+		                       request.kind == ModbusOperationKind::ReadDiscreteInputs;
+		const uint16_t limit = isBitRead ? MODBUS_MAX_READ_BITS :
+		                       isWrite   ? MODBUS_MAX_WRITE_REGISTERS :
+		                                   MODBUS_MAX_READ_REGISTERS;
 		if (request.quantity == 0 || request.quantity > limit ||
 		    uint32_t(request.start) + request.quantity > uint32_t{UINT16_MAX} + 1)
 		{
 			return false;
 		}
-		if (!isRead)
+		if (isWrite)
 		{
 			if (parsed[WriteDataOffset - 1] != 2 * request.quantity)
 			{
@@ -139,7 +150,7 @@ int modbus_parse_and_execute(const uint8_t *pdu, size_t length, ModbusReply *rep
 	request.kind = classify(request.function);
 	Input input{snapshot, length};
 	if (request.kind != ModbusOperationKind::Unclassified &&
-	    !decode_register_operation(input, request))
+	    !decode_operation(input, request))
 	{
 		return -EBADMSG;
 	}

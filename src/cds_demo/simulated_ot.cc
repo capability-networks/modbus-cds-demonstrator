@@ -29,6 +29,9 @@ int modbus_ot_execute(const ModbusOperation *input, ModbusReply *reply)
 	constexpr size_t RegisterCount = sizeof(registers) / sizeof(registers[0]);
 	switch (operation.kind)
 	{
+		case ModbusOperationKind::ReadCoils:
+		case ModbusOperationKind::ReadDiscreteInputs:
+		case ModbusOperationKind::ReadInputRegisters:
 		case ModbusOperationKind::ReadHoldingRegisters:
 		case ModbusOperationKind::WriteMultipleRegisters:
 			break;
@@ -61,17 +64,36 @@ int modbus_ot_execute(const ModbusOperation *input, ModbusReply *reply)
 
 	const auto bytes = operation.quantity * sizeof(uint16_t);
 	auto *first = registers + operation.start;
-	if (operation.kind == ModbusOperationKind::ReadHoldingRegisters)
+	switch (operation.kind)
 	{
-		memcpy(result.values, first, bytes);
-	}
-	else
-	{
-		memcpy(first, operation.values, bytes);
-		if (operation.kind == ModbusOperationKind::WriteSingleRegister)
+		case ModbusOperationKind::ReadHoldingRegisters:
+			memcpy(result.values, first, bytes);
+			break;
+		case ModbusOperationKind::ReadInputRegisters:
+			for (size_t i = 0; i < operation.quantity; ++i)
+			{
+				result.values[i] = 0x2000 + operation.start + i;
+			}
+			break;
+		case ModbusOperationKind::ReadCoils:
+		case ModbusOperationKind::ReadDiscreteInputs:
 		{
-			result.values[0] = operation.values[0];
+			const unsigned parity = operation.kind == ModbusOperationKind::ReadCoils ? 1 : 0;
+			for (size_t i = 0; i < operation.quantity; ++i)
+			{
+				const auto value = (operation.start + i + parity) & 1;
+				result.packed_bits()[i / 8] |= value << (i % 8);
+			}
+			break;
 		}
+		case ModbusOperationKind::WriteSingleRegister:
+			result.values[0] = operation.values[0];
+			[[fallthrough]];
+		case ModbusOperationKind::WriteMultipleRegisters:
+			memcpy(first, operation.values, bytes);
+			break;
+		default:
+			return -EOPNOTSUPP;
 	}
 
 	memcpy(reply, &result, sizeof(result));

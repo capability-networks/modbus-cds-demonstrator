@@ -15,11 +15,29 @@ namespace
 
 	// The current libmodbus shim owns one connection and one errno slot.
 	FlagLockPriorityInherited transactionLock;
+	// libmodbus returns one byte per bit. Reuse this workspace under the lock.
+	uint8_t bitReadScratch[ModbusReply::MaxReadBits];
 
 	int last_error()
 	{
 		int error = modbus_cheriot_last_error();
 		return error > 0 ? -error : -EIO;
+	}
+
+	int read_bits(modbus_t *ctx, const ModbusOperation &operation, ModbusReply &response)
+	{
+		const int count = operation.kind == ModbusOperationKind::ReadCoils
+		                  ? modbus_read_bits(ctx, operation.start, operation.quantity, bitReadScratch)
+		                  : modbus_read_input_bits(ctx, operation.start, operation.quantity, bitReadScratch);
+		if (count == operation.quantity)
+		{
+			auto *packed = response.packed_bits();
+			for (int i = 0; i < count; ++i)
+			{
+				packed[i / 8] |= (bitReadScratch[i] & 1) << (i % 8);
+			}
+		}
+		return count;
 	}
 
 	int transact(const ModbusOperation &operation, ModbusReply &response)
@@ -39,6 +57,14 @@ namespace
 		{
 			switch (operation.kind)
 			{
+				case ModbusOperationKind::ReadCoils:
+				case ModbusOperationKind::ReadDiscreteInputs:
+					rc = read_bits(ctx, operation, response);
+					break;
+				case ModbusOperationKind::ReadInputRegisters:
+					rc = modbus_read_input_registers(ctx, operation.start, operation.quantity,
+					                                 response.values);
+					break;
 				case ModbusOperationKind::ReadHoldingRegisters:
 					rc = modbus_read_registers(ctx, operation.start, operation.quantity,
 					                           response.values);
@@ -85,6 +111,13 @@ int modbus_ot_execute(const ModbusOperation *input, ModbusReply *reply)
 	if (operation.kind == ModbusOperationKind::WriteSingleRegister)
 	{
 		response.values[0] = operation.values[0];
+	}
+
+	if ((operation.kind == ModbusOperationKind::ReadCoils ||
+	     operation.kind == ModbusOperationKind::ReadDiscreteInputs) &&
+	    (operation.quantity == 0 || operation.quantity > ModbusReply::MaxReadBits))
+	{
+		return -EBADMSG;
 	}
 
 	LockGuard guard{transactionLock};
