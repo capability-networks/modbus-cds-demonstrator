@@ -1,20 +1,10 @@
 local libmodbus = path.join(os.projectdir(), "third_party/github.com/stephane/libmodbus/src")
 
-option("gateway-regorus")
-    set_default(false)
-    set_showmenu(true)
-    set_description("Use the experimental Regorus Modbus decision policy")
-option_end()
-
 option("gateway-read-only")
     set_default(false)
     set_showmenu(true)
     set_description("Allow holding-register reads and deny writes in the demo policy")
 option_end()
-
-if has_config("gateway-read-only") and has_config("gateway-regorus") then
-    raise("Choose either gateway-read-only or gateway-regorus")
-end
 
 compartment("modbus_parser")
     set_default(false)
@@ -30,12 +20,7 @@ target_end()
 compartment("policy_decision")
     set_default(false)
     add_files("policy_decision.cc")
-    if has_config("gateway-regorus") then
-        add_defines("GATEWAY_REGORUS", "CHERIOT_NO_AMBIENT_MALLOC")
-        add_files("policy_rego/Cargo.toml", {rule = "cheriot.rust.crate"})
-        add_values("cheriot.rust.crate.cargoflags", "--locked")
-        add_deps("freestanding", "softfloat64")
-    elseif has_config("gateway-read-only") then
+    if has_config("gateway-read-only") then
         add_defines("GATEWAY_READ_ONLY")
     end
 target_end()
