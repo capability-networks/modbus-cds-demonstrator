@@ -1,6 +1,15 @@
 #include "policy_decision.h"
 
-#ifdef GATEWAY_READ_ONLY
+#ifdef GATEWAY_POLICY_TABLE
+extern "C" bool modbus_table_allow(uint8_t function, uint16_t start, uint16_t quantity);
+
+ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
+{
+	return modbus_table_allow(operation->function, operation->start, operation->quantity)
+	         ? ModbusPolicyDecision::Allow
+	         : ModbusPolicyDecision::Deny;
+}
+#elif defined(GATEWAY_READ_ONLY)
 ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
 {
 	return operation->kind == ModbusOperationKind::ReadHoldingRegisters

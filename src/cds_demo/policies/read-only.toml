@@ -1,0 +1,8 @@
+version = 1
+default = "deny"
+
+[[allow]]
+operation = "read_holding_registers"
+first_register = 0
+last_register = 15
+max_quantity = 16

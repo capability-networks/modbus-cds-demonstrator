@@ -1,0 +1,18 @@
+[package]
+name = "modbus-policy-table"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib"]
+
+[build-dependencies]
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"

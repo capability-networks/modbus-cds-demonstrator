@@ -150,6 +150,44 @@ policy (HTTP 403)**. The same write via **Direct to OT device** succeeds
 against the simulator. Use a direct read to check the value and restore it
 afterward if you want to repeat the smoke test.
 
+### Build with a TOML gateway policy
+
+Select a policy when configuring the firmware. The build requires the CHERIoT
+Rust compiler and a host C linker (`build-essential` in the devcontainer).
+For an external OT simulator, include your usual `--gateway-ot-host` setting.
+
+```sh
+xmake config --sdk=/cheriot-tools/ --board=sonata \
+  --rc=/cheriot-tools/bin/rustc \
+  --gateway-tls-credentials=/path/to/credentials.h \
+  --gateway-read-only=n \
+  --gateway-policy=src/cds_demo/policies/read-only.toml
+xmake
+```
+
+The host build validates the TOML and compiles it into a static Rust rule
+table, recording the source path and SHA-256 in Cargo's build output. Edit
+the policy and rebuild and flash the image to change the policy on the board.
+Omit the option on a clean configuration or pass `--gateway-policy=` to
+return to the existing C++ policy modes.
+
+The example [read-only policy](src/cds_demo/policies/read-only.toml) permits
+holding-register reads within registers 0–15. The
+[deny-all policy](src/cds_demo/policies/deny-all.toml) permits no requests.
+A version 1 policy must declare `default = "deny"` and may contain up to 64
+`[[allow]]` rules. Each rule defines an `operation`, an inclusive
+`first_register` and `last_register`, and a positive `max_quantity`.
+Supported operations are `read_holding_registers`, `write_single_register`,
+and `write_multiple_registers`. A write rule permits any register value
+within its specified address range.
+
+The Rust decision compartment checks the normalized operation without
+parsing TOML or allocating memory. One rule must cover the entire request.
+For the read-only profile, a read of register 15 should succeed, a read of
+registers 15–16 should return HTTP 403, and a write should return HTTP 403.
+Run the evaluator tests on a host Rust toolchain with
+`cargo test --locked --manifest-path src/cds/policy_table/Cargo.toml`.
+
 ## Repository layout
 
 - `src/cds/` contains the HTTPS ingress, Modbus parser, policy compartments, and OT egress.
