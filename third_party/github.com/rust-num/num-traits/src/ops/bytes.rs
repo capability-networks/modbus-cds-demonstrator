@@ -237,20 +237,14 @@ int_to_from_bytes_impl!(u16, 2);
 int_to_from_bytes_impl!(u32, 4);
 int_to_from_bytes_impl!(u64, 8);
 int_to_from_bytes_impl!(u128, 16);
-#[cfg(target_pointer_width = "64")]
-int_to_from_bytes_impl!(usize, 8);
-#[cfg(target_pointer_width = "32")]
-int_to_from_bytes_impl!(usize, 4);
+int_to_from_bytes_impl!(usize, core::mem::size_of::<usize>());
 
 int_to_from_bytes_impl!(i8, 1);
 int_to_from_bytes_impl!(i16, 2);
 int_to_from_bytes_impl!(i32, 4);
 int_to_from_bytes_impl!(i64, 8);
 int_to_from_bytes_impl!(i128, 16);
-#[cfg(target_pointer_width = "64")]
-int_to_from_bytes_impl!(isize, 8);
-#[cfg(target_pointer_width = "32")]
-int_to_from_bytes_impl!(isize, 4);
+int_to_from_bytes_impl!(isize, core::mem::size_of::<isize>());
 
 float_to_from_bytes_impl!(f32, 4);
 float_to_from_bytes_impl!(f64, 8);
