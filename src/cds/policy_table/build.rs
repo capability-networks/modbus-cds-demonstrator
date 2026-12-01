@@ -32,7 +32,10 @@ struct Rule {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Operation {
+    ReadCoils,
+    ReadDiscreteInputs,
     ReadHoldingRegisters,
+    ReadInputRegisters,
     WriteSingleRegister,
     WriteMultipleRegisters,
 }
@@ -40,7 +43,10 @@ enum Operation {
 impl Operation {
     fn limits(&self) -> (u8, u16) {
         match self {
+            Self::ReadCoils => (1, 2000),
+            Self::ReadDiscreteInputs => (2, 2000),
             Self::ReadHoldingRegisters => (3, 125),
+            Self::ReadInputRegisters => (4, 125),
             Self::WriteSingleRegister => (6, 1),
             Self::WriteMultipleRegisters => (16, 123),
         }

@@ -82,6 +82,22 @@ mod tests {
     }
 
     #[test]
+    fn read_rules_do_not_cross_address_spaces() {
+        for permitted in 1..=4 {
+            let rule = Rule {
+                function: permitted,
+                ..READ
+            };
+            for requested in 1..=4 {
+                assert_eq!(
+                    allows(core::slice::from_ref(&rule), requested, 4, 1),
+                    permitted == requested
+                );
+            }
+        }
+    }
+
+    #[test]
     fn writes_require_explicit_rules() {
         let rules = [Rule {
             function: 6,

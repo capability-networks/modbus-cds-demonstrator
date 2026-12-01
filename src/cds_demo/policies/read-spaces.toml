@@ -1,0 +1,26 @@
+version = 1
+default = "deny"
+
+[[allow]]
+operation = "read_holding_registers"
+first_register = 0
+last_register = 15
+max_quantity = 16
+
+[[allow]]
+operation = "read_input_registers"
+first_register = 0
+last_register = 3
+max_quantity = 4
+
+[[allow]]
+operation = "read_coils"
+first_register = 0
+last_register = 11
+max_quantity = 12
+
+[[allow]]
+operation = "read_discrete_inputs"
+first_register = 12
+last_register = 15
+max_quantity = 4
