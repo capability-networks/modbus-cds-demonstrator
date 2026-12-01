@@ -55,3 +55,25 @@ status=$(printf '\003\000\000\000' |
         --data-binary @- "$base_url/modbus")
 expect_status 'truncated read' "$status" 400
 printf 'PASS parser rejects a truncated read\n'
+
+if [ "${CDS_SMOKE_PROFILE:-}" = read-spaces ]; then
+    check_read() {
+        label=$1 pdu=$2 expected_status=$3
+        status=$(printf '%b' "$pdu" |
+            request --header 'Content-Type: application/octet-stream' \
+                --data-binary @- "$base_url/modbus")
+        expect_status "$label" "$status" "$expected_status"
+        if [ "$expected_status" = 200 ]; then
+            printf '%b' "$4" > "$work_dir/expected"
+            expect_body "$label"
+        fi
+        printf 'PASS %s\n' "$label"
+    }
+
+    check_read 'coils 0 through 9' '\0001\0000\0000\0000\0012' 200 '\0001\0002\0125\0001'
+    check_read 'discrete inputs 12 through 15' '\0002\0000\0014\0000\0004' 200 '\0002\0001\0012'
+    check_read 'input registers 0 and 1' '\0004\0000\0000\0000\0002' 200 '\0004\0004\0040\0000\0040\0001'
+    check_read 'discrete input 0 denied' '\0002\0000\0000\0000\0001' 403
+    check_read 'input register range exceeds policy' '\0004\0000\0003\0000\0002' 403
+    check_read 'zero-length coil read' '\0001\0000\0000\0000\0000' 400
+fi

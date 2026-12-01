@@ -191,9 +191,22 @@ holding-register reads within registers 0–15. The
 A version 1 policy must declare `default = "deny"` and may contain up to 64
 `[[allow]]` rules. Each rule defines an `operation`, an inclusive
 `first_register` and `last_register`, and a positive `max_quantity`.
-Supported operations are `read_holding_registers`, `write_single_register`,
-and `write_multiple_registers`. A write rule permits any register value
-within its specified address range.
+Supported reads are `read_holding_registers`, `read_input_registers`,
+`read_coils`, and `read_discrete_inputs`. For bit reads, the address fields
+still use the names `first_register` and `last_register`. The write operations
+are `write_single_register` and `write_multiple_registers`. A write rule
+permits any register value within its specified address range.
+
+To exercise the four address spaces, select
+`--gateway-policy=src/cds_demo/policies/read-spaces.toml` and run:
+
+```sh
+CDS_SMOKE_PROFILE=read-spaces sh src/cds_demo/smoke_test.sh \
+  "$ENTERPRISE_IP" /tmp/sonata-demo-tls/cert.pem
+```
+
+The profile permits coil address 0 and denies discrete input address 0.
+Both demo OT endpoints provide the same data for these checks.
 
 The Rust decision compartment checks the normalized operation without
 parsing TOML or allocating memory. One rule must cover the entire request.
