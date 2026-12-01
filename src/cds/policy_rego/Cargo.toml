@@ -14,3 +14,6 @@ panic = "abort"
 
 [profile.release]
 panic = "abort"
+
+[patch.crates-io]
+num-traits = { path = "../../../third_party/github.com/rust-num/num-traits" }
