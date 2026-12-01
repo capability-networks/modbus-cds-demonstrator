@@ -33,6 +33,31 @@ option("gateway-tls-credentials")
     set_description("Path to the private credentials header for the enterprise HTTPS health endpoint")
 option_end()
 
+local function parse_gateway_ipv4(address)
+    local a, b, c, d = address:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if a then
+        a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+        if a >= 1 and a <= 223 and a ~= 127 and b <= 255 and c <= 255
+            and d >= 1 and d <= 254 then
+            return ("%d,%d,%d,%d"):format(a, b, c, d)
+        end
+    end
+end
+
+for _, side in ipairs({"enterprise", "ot"}) do
+    option("gateway-" .. side .. "-ipv4")
+        set_default("")
+        set_showmenu(true)
+        set_description("Static Sonata IPv4 address on the " .. side .. " VLAN (/24). Omit for DHCP")
+        after_check(function(option)
+            local address = option:value()
+            if address and address ~= "" and not parse_gateway_ipv4(address) then
+                raise(option:name() .. " must be a unicast IPv4 host address for a /24 subnet")
+            end
+        end)
+    option_end()
+end
+
 option("gateway-ot-host")
     set_default("")
     set_showmenu(true)
@@ -86,12 +111,16 @@ local liveOt = otHost ~= ""
 if liveOt then
     gatewayOtTcp = {host = otHost, unit = tonumber(get_config("gateway-ot-unit") or "1") or 0}
 end
+local otIPv4 = parse_gateway_ipv4(get_config("gateway-ot-ipv4") or "")
+local enterpriseIPv4 = parse_gateway_ipv4(get_config("gateway-enterprise-ipv4") or "")
 local sharedEthernet = httpsEnabled or liveOt or has_config("modbus-shared-ethernet")
+    or otIPv4 ~= nil or enterpriseIPv4 ~= nil
 local enterpriseStack
 if sharedEthernet then
     stack = {
         trace = networkTrace,
         tcpip = "OTTCPIP",
+        static_ipv4 = otIPv4,
         netapi = "OTNetAPI",
         firewall = "OTFirewall",
         dns = "OTDNS",
@@ -101,6 +130,7 @@ if sharedEthernet then
     enterpriseStack = {
         trace = networkTrace,
         tcpip = "EnterpriseTCPIP",
+        static_ipv4 = enterpriseIPv4,
         netapi = "EnterpriseNetAPI",
         firewall = "EnterpriseFirewall",
         dns = "EnterpriseDNS",

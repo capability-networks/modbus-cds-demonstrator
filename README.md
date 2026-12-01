@@ -54,6 +54,20 @@ The credential script expects a new output directory. It creates a self-signed c
 
 Configure the Ethernet link to carry both demo VLANs as tagged traffic. With `--gateway-ot-host` omitted, the gateway uses an on-board simulation with 16 holding registers. To use a device or simulator on the OT VLAN, add `--gateway-ot-host=<host>` when configuring the build. The gateway connects on TCP port 502 and defaults to Modbus unit ID 1. Set `--gateway-ot-unit=<id>` to override it.
 
+For a direct Mac-to-Sonata link without DHCP, add these options to the same
+xmake configuration:
+
+```sh
+--gateway-enterprise-ipv4=192.168.1.248 --gateway-ot-ipv4=192.168.10.248
+```
+
+These set the board's own addresses. Each static endpoint uses a /24 mask
+and reaches peers directly on its VLAN. DHCP stays enabled on any endpoint
+whose static address is omitted. With the example addresses, configure the
+Mac as `192.168.1.10/24` on VLAN 200 and `192.168.10.11/24` on VLAN 100.
+For PyModbus, keep `--gateway-ot-host=192.168.10.11` as the remote server
+address. Use an IPv4 literal for the OT host with this static setup.
+
 For UART diagnostics, add `--gateway-network-trace=y` to the xmake
 configuration and rebuild. This traces received Ethernet frames, VLAN handling,
 and decisions in both firewalls. The option defaults to off. The TCP/IP startup
