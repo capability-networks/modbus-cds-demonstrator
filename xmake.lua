@@ -21,6 +21,18 @@ option("modbus-shared-ethernet")
     set_description("Enable the shared Ethernet driver")
 option_end()
 
+option("gateway-modbus-tcp")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Build the Sonata Modbus TCP framing demo")
+option_end()
+
+option("gateway-modbus-tcp-trace")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Trace Modbus TCP ingress without Ethernet packet logs")
+option_end()
+
 option("gateway-network-trace")
     set_default(false)
     set_showmenu(true)
@@ -104,6 +116,7 @@ local stack = {
     firewall = prefix .. "Firewall",
     dns = dnsName and dnsName ~= "" and dnsName or (prefix .. "DNS"),
 }
+local framingEnabled = has_config("gateway-modbus-tcp")
 local credentials = get_config("gateway-tls-credentials") or ""
 local httpsEnabled = credentials ~= ""
 local otHost = get_config("gateway-ot-host") or ""
@@ -113,7 +126,7 @@ if liveOt then
 end
 local otIPv4 = parse_gateway_ipv4(get_config("gateway-ot-ipv4") or "")
 local enterpriseIPv4 = parse_gateway_ipv4(get_config("gateway-enterprise-ipv4") or "")
-local sharedEthernet = httpsEnabled or liveOt or has_config("modbus-shared-ethernet")
+local sharedEthernet = framingEnabled or httpsEnabled or liveOt or has_config("modbus-shared-ethernet")
     or otIPv4 ~= nil or enterpriseIPv4 ~= nil
 local enterpriseStack
 if sharedEthernet then
@@ -171,6 +184,7 @@ compartment("cds_demo")
     add_deps("freestanding")
 
 firmware("modbus_cds_demo")
+    set_default(not framingEnabled)
     add_deps("cds_demo")
     if networkEnabled then
         add_deps("modbus_shim", "network_shim", stack.firewall, stack.dns, "atomic8", "debug")
@@ -239,3 +253,54 @@ firmware("modbus_cds_demo")
         end
         target:values_set("threads", threads, {expand = false})
     end)
+
+if framingEnabled then
+    compartment("modbus_tcp_ingress")
+        set_default(false)
+        add_files("src/cds/modbus_tcp_ingress.cc")
+        local ingressTrace = networkTrace or has_config("gateway-modbus-tcp-trace")
+        add_defines("MODBUS_TCP_INGRESS_TRACE=" .. tostring(ingressTrace))
+        if ingressTrace then
+            add_deps("debug")
+        end
+        add_includedirs(path.join(networkstackdir, "include"))
+        apply_network_stack_defines(enterpriseStack)
+        add_deps(enterpriseStack.netapi, enterpriseStack.tcpip, "freestanding")
+    target_end()
+
+    firmware("modbus_tcp_framing_demo")
+        add_deps("modbus_tcp_ingress", "shared_ethernet",
+                 enterpriseStack.firewall, "atomic8", "debug")
+        on_load(function(target)
+            target:values_set("threads", {
+                {
+                    compartment = enterpriseStack.tcpip,
+                    entry_point = "ip_thread_entry",
+                    priority = 1,
+                    stack_size = 0x1600,
+                    trusted_stack_frames = 7,
+                },
+                {
+                    compartment = enterpriseStack.firewall,
+                    entry_point = "ethernet_run_driver",
+                    priority = 2,
+                    stack_size = 0x1000,
+                    trusted_stack_frames = 5,
+                },
+                {
+                    compartment = "shared_ethernet",
+                    entry_point = "shared_ethernet_run",
+                    priority = 2,
+                    stack_size = 0x1600,
+                    trusted_stack_frames = 6,
+                },
+                {
+                    compartment = "modbus_tcp_ingress",
+                    entry_point = "modbus_tcp_ingress_run",
+                    priority = 1,
+                    stack_size = 0x2800,
+                    trusted_stack_frames = 8,
+                },
+            }, {expand = false})
+        end)
+end
