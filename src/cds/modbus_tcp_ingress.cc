@@ -1,5 +1,10 @@
 #include "modbus_operation.h"
 
+#ifdef GATEWAY_MODBUS_TCP_PROXY
+#	include "modbus_parser.h"
+#	include "modbus_reply.hh"
+#endif
+
 #include <NetAPI.h>
 #include <allocator.h>
 #include <cheri.hh>
@@ -61,6 +66,60 @@ namespace
 		return (uint16_t(bytes[0]) << 8) | bytes[1];
 	}
 
+	size_t exception_reply(uint8_t *pdu, uint8_t exception)
+	{
+		pdu[0] |= 0x80;
+		pdu[1] = exception;
+		return 2;
+	}
+
+#ifdef GATEWAY_MODBUS_TCP_PROXY
+	// The client-facing unit is an alias for the sole configured OT endpoint.
+	constexpr uint8_t ClientUnit = 1;
+
+	uint8_t modbus_exception(int error)
+	{
+		switch (error)
+		{
+			case -EOPNOTSUPP: return IllegalFunction;
+			case -EACCES:
+			case -ERANGE: return 0x02; // Illegal Data Address
+			case -EBADMSG: return 0x03; // Illegal Data Value
+			case -ETIMEDOUT: return 0x0b; // Gateway Target Device Failed to Respond
+			default: return 0x04; // Server Device Failure
+		}
+	}
+
+	size_t proxy_reply(uint8_t unit, uint8_t *pdu, size_t length)
+	{
+		if (unit != ClientUnit)
+		{
+			return exception_reply(pdu, 0x0a); // Gateway Path Unavailable
+		}
+		ModbusReply reply{};
+		auto *request = static_cast<const uint8_t *>(cheri_permissions_and(
+		  cheri_bounds_set(pdu, length), CHERI_PERM_LOAD));
+		auto *response = static_cast<ModbusReply *>(cheri_permissions_and(
+		  cheri_bounds_set(&reply, sizeof(reply)), CHERI_PERM_STORE));
+		int result = modbus_parse_and_execute(request, length, response);
+		if (result != 0)
+		{
+			Debug::log("Modbus request returned {}", result);
+			return exception_reply(pdu, modbus_exception(result));
+		}
+		const auto function = pdu[0];
+		if (reply.function == function)
+		{
+			if (size_t encoded = modbus_encode_reply(reply, pdu))
+			{
+				return encoded;
+			}
+		}
+		pdu[0] = function;
+		return exception_reply(pdu, 0x04);
+	}
+#endif
+
 	bool serve_frame(Socket socket)
 	{
 		uint8_t frame[HeaderSize + ModbusMaxPduLength];
@@ -94,14 +153,16 @@ namespace
 			return false;
 		}
 
-		// The framing demo only returns a local exception. Preserve the
-		// request's transaction and unit IDs in the response header.
+		// Preserve the client's transaction and unit IDs.
+#ifdef GATEWAY_MODBUS_TCP_PROXY
+		const size_t replyLength = proxy_reply(frame[6], frame + HeaderSize, length - 1);
+#else
+		const size_t replyLength = exception_reply(frame + HeaderSize, IllegalFunction);
+#endif
 		frame[4] = 0;
-		frame[5] = 3;
-		frame[HeaderSize] = function | 0x80;
-		frame[HeaderSize + 1] = IllegalFunction;
+		frame[5] = replyLength + 1;
 		Timeout replyBudget{FrameBudget};
-		return send_exact(socket, replyBudget, frame, HeaderSize + 2);
+		return send_exact(socket, replyBudget, frame, HeaderSize + replyLength);
 	}
 
 	void close_socket(Socket socket)

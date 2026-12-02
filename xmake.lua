@@ -27,6 +27,12 @@ option("gateway-modbus-tcp")
     set_description("Build the Sonata Modbus TCP framing demo")
 option_end()
 
+option("gateway-modbus-tcp-proxy")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Build the single-device Modbus TCP policy proxy")
+option_end()
+
 option("gateway-modbus-tcp-trace")
     set_default(false)
     set_showmenu(true)
@@ -117,8 +123,11 @@ local stack = {
     dns = dnsName and dnsName ~= "" and dnsName or (prefix .. "DNS"),
 }
 local framingEnabled = has_config("gateway-modbus-tcp")
+local proxyEnabled = has_config("gateway-modbus-tcp-proxy")
+local tcpIngressEnabled = framingEnabled or proxyEnabled
+local proxyPolicy = get_config("gateway-policy") or ""
 local credentials = get_config("gateway-tls-credentials") or ""
-local httpsEnabled = credentials ~= ""
+local httpsEnabled = credentials ~= "" and not tcpIngressEnabled
 local otHost = get_config("gateway-ot-host") or ""
 local liveOt = otHost ~= ""
 if liveOt then
@@ -126,7 +135,7 @@ if liveOt then
 end
 local otIPv4 = parse_gateway_ipv4(get_config("gateway-ot-ipv4") or "")
 local enterpriseIPv4 = parse_gateway_ipv4(get_config("gateway-enterprise-ipv4") or "")
-local sharedEthernet = framingEnabled or httpsEnabled or liveOt or has_config("modbus-shared-ethernet")
+local sharedEthernet = tcpIngressEnabled or httpsEnabled or liveOt or has_config("modbus-shared-ethernet")
     or otIPv4 ~= nil or enterpriseIPv4 ~= nil
 local enterpriseStack
 if sharedEthernet then
@@ -184,7 +193,7 @@ compartment("cds_demo")
     add_deps("freestanding")
 
 firmware("modbus_cds_demo")
-    set_default(not framingEnabled)
+    set_default(not tcpIngressEnabled)
     add_deps("cds_demo")
     if networkEnabled then
         add_deps("modbus_shim", "network_shim", stack.firewall, stack.dns, "atomic8", "debug")
@@ -254,7 +263,7 @@ firmware("modbus_cds_demo")
         target:values_set("threads", threads, {expand = false})
     end)
 
-if framingEnabled then
+if tcpIngressEnabled then
     compartment("modbus_tcp_ingress")
         set_default(false)
         add_files("src/cds/modbus_tcp_ingress.cc")
@@ -266,13 +275,23 @@ if framingEnabled then
         add_includedirs(path.join(networkstackdir, "include"))
         apply_network_stack_defines(enterpriseStack)
         add_deps(enterpriseStack.netapi, enterpriseStack.tcpip, "freestanding")
+        if proxyEnabled then
+            add_defines("GATEWAY_MODBUS_TCP_PROXY")
+            add_deps("modbus_parser", "string")
+        end
     target_end()
 
-    firmware("modbus_tcp_framing_demo")
+    firmware(proxyEnabled and "modbus_tcp_proxy_demo" or "modbus_tcp_framing_demo")
         add_deps("modbus_tcp_ingress", "shared_ethernet",
                  enterpriseStack.firewall, "atomic8", "debug")
+        if proxyEnabled then
+            add_deps("ot_network_start", stack.firewall)
+        end
         on_load(function(target)
-            target:values_set("threads", {
+            if proxyEnabled and (framingEnabled or not liveOt or proxyPolicy == "") then
+                raise("The TCP proxy requires gateway-ot-host and gateway-policy, with framing mode disabled")
+            end
+            local threads = {
                 {
                     compartment = enterpriseStack.tcpip,
                     entry_point = "ip_thread_entry",
@@ -301,6 +320,30 @@ if framingEnabled then
                     stack_size = 0x2800,
                     trusted_stack_frames = 8,
                 },
-            }, {expand = false})
+            }
+            if proxyEnabled then
+                table.insert(threads, {
+                    compartment = stack.tcpip,
+                    entry_point = "ip_thread_entry",
+                    priority = 1,
+                    stack_size = 0x1600,
+                    trusted_stack_frames = 7,
+                })
+                table.insert(threads, {
+                    compartment = stack.firewall,
+                    entry_point = "ethernet_run_driver",
+                    priority = 2,
+                    stack_size = 0x1000,
+                    trusted_stack_frames = 5,
+                })
+                table.insert(threads, {
+                    compartment = "ot_network_start",
+                    entry_point = "start_stack",
+                    priority = 1,
+                    stack_size = 0x1800,
+                    trusted_stack_frames = 8,
+                })
+            end
+            target:values_set("threads", threads, {expand = false})
         end)
 end
