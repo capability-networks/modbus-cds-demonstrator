@@ -283,8 +283,10 @@ xmake run modbus_tcp_proxy_demo
 
 The proxy reports unmapped units as `0x0a` (Gateway Path Unavailable)
 and policy denials as `0x02` (Illegal Data Address), including denials of
-write values. A malformed PDU reports `0x03`; a malformed TCP header closes
-the connection. The proxy leaves write retries to the client.
+write values. A malformed PDU reports `0x03`. A malformed TCP header closes
+the connection. Recognised OT Modbus exceptions pass through. An OT timeout
+returns `0x0b`, and other downstream failures return `0x04`. The proxy leaves
+write retries to the client.
 
 With the updated simulator running and the proxy image flashed, run the
 following from the Mac using the same PyModbus environment as the simulator.
@@ -293,6 +295,13 @@ The test writes to the simulator and restores its original setpoint.
 ```sh
 python3 src/cds_demo/modbus_tcp_proxy_smoke.py 192.168.1.248
 ```
+
+For the exception and missing-acknowledgement checks, restart the OT simulator
+with `--proxy-faults` and pass `--faults` to the smoke test. In this mode the
+simulator returns Device Busy for a single read of register 13, counts lost
+acknowledgements in register 14, and applies a write of `0x10fe` to register 15
+without sending its acknowledgement. The test checks the timeout and reads
+back the setpoint and counter to verify that the proxy sent exactly one write.
 
 ## Repository layout
 
