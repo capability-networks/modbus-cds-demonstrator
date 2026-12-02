@@ -22,6 +22,8 @@ namespace
 {
 	constexpr uint16_t HttpsPort = 443;
 	constexpr size_t MaxHeaders = 2048;
+	constexpr uint16_t PumpSpeedSetpoint = 15;
+	constexpr size_t MaxSetpointBody = 64;
 	constexpr Ticks RequestBudget = 5 * TICK_RATE_HZ;
 
 	DECLARE_AND_DEFINE_BIND_CAPABILITY(httpsListener, false, HttpsPort, 1);
@@ -87,7 +89,8 @@ namespace
 		       std::string_view{"!#$%&'*+-.^`_|~"}.find(c) != std::string_view::npos;
 	}
 
-	const char *parse_headers(std::string_view headers, size_t &contentLength, bool &hasLength)
+	const char *parse_headers(std::string_view headers, size_t &contentLength,
+	                          bool &hasLength, std::string_view &contentType)
 	{
 		while (!headers.empty())
 		{
@@ -127,6 +130,18 @@ namespace
 			{
 				return "417 Expectation Failed";
 			}
+			if (header_name_is(name, "content-type"))
+			{
+				if (contentType.data() != nullptr)
+				{
+					return "400 Bad Request";
+				}
+				const auto start = value.find_first_not_of(" \t");
+				contentType = start == std::string_view::npos
+				  ? value.substr(0, 0)
+				  : value.substr(start, value.find_last_not_of(" \t") - start + 1);
+				continue;
+			}
 			if (!header_name_is(name, "content-length"))
 			{
 				continue;
@@ -158,14 +173,14 @@ namespace
 	}
 
 	void respond(br_sslio_context &io, const char *status, const char *type = nullptr,
-	             const void *body = nullptr, size_t length = 0)
+	             const void *body = nullptr, size_t length = 0, const char *extra = "")
 	{
 		char headers[160];
 		int size = snprintf(headers, sizeof(headers),
-		                    "HTTP/1.1 %s\r\nContent-Length: %u\r\n%s%s%sConnection: close\r\n\r\n",
+		                    "HTTP/1.1 %s\r\nContent-Length: %u\r\n%s%s%s%sConnection: close\r\n\r\n",
 		                    status, static_cast<unsigned>(length),
 		                    type ? "Content-Type: " : "", type ? type : "",
-		                    type ? "\r\n" : "");
+		                    type ? "\r\n" : "", extra);
 		if (size > 0 && static_cast<size_t>(size) < sizeof(headers) &&
 		    br_sslio_write_all(&io, headers, size) == 0 &&
 		    (length == 0 || br_sslio_write_all(&io, body, length) == 0) &&
@@ -186,6 +201,88 @@ namespace
 			case -ETIMEDOUT: return "504 Gateway Timeout";
 			default: return "502 Bad Gateway";
 		}
+	}
+
+	int execute_pdu(uint8_t *pdu, size_t length, ModbusReply &reply)
+	{
+		auto *input = static_cast<const uint8_t *>(cheri_permissions_and(
+		  cheri_bounds_set(pdu, length), CHERI_PERM_LOAD));
+		auto *output = static_cast<ModbusReply *>(cheri_permissions_and(
+		  cheri_bounds_set(&reply, sizeof(reply)), CHERI_PERM_STORE));
+		return modbus_parse_and_execute(input, length, output);
+	}
+
+	void trim_json_whitespace(std::string_view &body)
+	{
+		auto first = body.find_first_not_of(" \t\r\n");
+		body.remove_prefix(first == std::string_view::npos ? body.size() : first);
+	}
+
+	bool consume_json(std::string_view &body, std::string_view token)
+	{
+		trim_json_whitespace(body);
+		if (!body.starts_with(token))
+		{
+			return false;
+		}
+		body.remove_prefix(token.size());
+		return true;
+	}
+
+	bool parse_setpoint(std::string_view body, uint16_t &value)
+	{
+		if (!consume_json(body, "{") || !consume_json(body, "\"value\"") ||
+		    !consume_json(body, ":"))
+		{
+			return false;
+		}
+		trim_json_whitespace(body);
+		const auto digits = body.find_first_not_of("0123456789");
+		if (digits == 0 || digits == std::string_view::npos || digits > 5 ||
+		    (digits > 1 && body.front() == '0'))
+		{
+			return false;
+		}
+		unsigned parsed = 0;
+		for (char digit : body.substr(0, digits))
+		{
+			parsed = parsed * 10 + (digit - '0');
+		}
+		body.remove_prefix(digits);
+		if (parsed > UINT16_MAX || !consume_json(body, "}"))
+		{
+			return false;
+		}
+		trim_json_whitespace(body);
+		value = parsed;
+		return body.empty();
+	}
+
+	void respond_setpoint(br_sslio_context &io, bool writing, uint16_t value)
+	{
+		uint8_t pdu[5]{static_cast<uint8_t>(writing ? 0x06 : 0x03)};
+		modbus_write_u16(pdu + 1, PumpSpeedSetpoint);
+		modbus_write_u16(pdu + 3, writing ? value : 1);
+		ModbusReply reply{};
+		int result = execute_pdu(pdu, sizeof(pdu), reply);
+		if (result != 0)
+		{
+			respond(io, modbus_failure(result));
+			return;
+		}
+		if (reply.function != pdu[0] ||
+		    (writing ? (reply.kind != ModbusOperationKind::WriteSingleRegister ||
+		                reply.start != PumpSpeedSetpoint || reply.values[0] != value)
+		             : (reply.kind != ModbusOperationKind::ReadHoldingRegisters ||
+		                reply.quantity != 1)))
+		{
+			respond(io, "502 Bad Gateway");
+			return;
+		}
+		char json[24];
+		int length = snprintf(json, sizeof(json), "{\"value\":%u}\n",
+		                      static_cast<unsigned>(reply.values[0]));
+		respond(io, "200 OK", "application/json", json, length, "Cache-Control: no-store\r\n");
 	}
 
 	void handle_request(br_sslio_context &io)
@@ -223,7 +320,8 @@ namespace
 		headers.remove_prefix(firstLineEnd + 2);
 		size_t contentLength = 0;
 		bool hasLength = false;
-		if (auto *error = parse_headers(headers, contentLength, hasLength))
+		std::string_view contentType;
+		if (auto *error = parse_headers(headers, contentLength, hasLength, contentType))
 		{
 			respond(io, error);
 			return;
@@ -239,7 +337,29 @@ namespace
 			respond(io, "200 OK", "text/plain", "ok\n", 3);
 			return;
 		}
-		if (requestLine != "POST /modbus HTTP/1.1")
+		constexpr std::string_view SetpointTarget =
+		  "/api/v1/pumps/pump-1/speed-setpoint HTTP/1.1";
+		const auto methodEnd = requestLine.find(' ');
+		const bool setpoint = methodEnd != std::string_view::npos &&
+		                      requestLine.substr(methodEnd + 1) == SetpointTarget;
+		const auto method = requestLine.substr(0, methodEnd);
+		const size_t buffered = used - headerEnd;
+		if (setpoint && method == "GET")
+		{
+			if (contentLength != 0 || buffered != 0)
+			{
+				respond(io, "400 Bad Request");
+				return;
+			}
+			respond_setpoint(io, false, 0);
+			return;
+		}
+		if (setpoint && method != "PUT")
+		{
+			respond(io, "405 Method Not Allowed", nullptr, nullptr, 0, "Allow: GET, PUT\r\n");
+			return;
+		}
+		if (!setpoint && requestLine != "POST /modbus HTTP/1.1")
 		{
 			respond(io, "404 Not Found");
 			return;
@@ -249,13 +369,17 @@ namespace
 			respond(io, "411 Length Required");
 			return;
 		}
-		if (contentLength > ModbusMaxPduLength)
+		if (contentLength > (setpoint ? MaxSetpointBody : ModbusMaxPduLength))
 		{
 			respond(io, "413 Content Too Large");
 			return;
 		}
 
-		const size_t buffered = used - headerEnd;
+		if (setpoint && !header_name_is(contentType, "application/json"))
+		{
+			respond(io, "415 Unsupported Media Type");
+			return;
+		}
 		if (contentLength == 0 || buffered > contentLength)
 		{
 			respond(io, "400 Bad Request");
@@ -268,12 +392,19 @@ namespace
 		{
 			return;
 		}
-		auto *input = static_cast<const uint8_t *>(cheri_permissions_and(
-		  cheri_bounds_set(pdu, contentLength), CHERI_PERM_LOAD));
+		if (setpoint)
+		{
+			uint16_t value;
+			if (!parse_setpoint({reinterpret_cast<const char *>(pdu), contentLength}, value))
+			{
+				respond(io, "400 Bad Request");
+				return;
+			}
+			respond_setpoint(io, true, value);
+			return;
+		}
 		ModbusReply reply{};
-		auto *output = static_cast<ModbusReply *>(cheri_permissions_and(
-		  cheri_bounds_set(&reply, sizeof(reply)), CHERI_PERM_STORE));
-		int result = modbus_parse_and_execute(input, contentLength, output);
+		int result = execute_pdu(pdu, contentLength, reply);
 		if (result != 0)
 		{
 #ifdef GATEWAY_MODBUS_TRACE

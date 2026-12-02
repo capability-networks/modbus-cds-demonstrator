@@ -16,6 +16,10 @@ from pymodbus.client import ModbusTcpClient
 from pymodbus.exceptions import ModbusException
 
 
+PUMP_SETPOINT_PATH = "/api/v1/pumps/pump-1/speed-setpoint"
+PUMP_SETPOINT_REGISTER = 15
+
+
 class ReadError(Exception):
     """The selected endpoint could not complete the requested operation."""
 
@@ -85,11 +89,42 @@ def write_ot(address, port, unit, start, value):
             raise ReadError("The OT device returned an unexpected write acknowledgement.")
 
 
+def pump_setpoint(address, context, value=None):
+    connection = SonataConnection(address, context)
+    try:
+        headers = {"Connection": "close"}
+        if value is None:
+            connection.request("GET", PUMP_SETPOINT_PATH, headers=headers)
+        else:
+            headers["Content-Type"] = "application/json"
+            connection.request("PUT", PUMP_SETPOINT_PATH, json.dumps({"value": value}), headers)
+        response = connection.getresponse()
+        if response.status == 403:
+            raise GatewayDenied("Blocked by the gateway policy (HTTP 403).")
+        if response.status != 200:
+            raise ReadError(f"Sonata returned HTTP {response.status} {response.reason}.")
+        try:
+            result = json.loads(response.read(65))
+        except (ValueError, UnicodeError) as exc:
+            raise ReadError("Sonata returned an invalid setpoint response.") from exc
+        reported = result.get("value") if isinstance(result, dict) else None
+        if (type(reported) is not int or not 0 <= reported <= 65535
+                or (value is not None and reported != value)):
+            raise ReadError("Sonata returned an unexpected setpoint value.")
+        return reported
+    finally:
+        connection.close()
+
+
 def operation(config, context, request):
     if not isinstance(request, dict):
         raise ValueError("Expected a JSON object.")
     route = request.get("route")
-    start = request.get("start")
+    resource = request.get("resource", "registers")
+    if resource not in ("pump", "registers"):
+        raise ValueError("Select a resource.")
+    pump = resource == "pump"
+    start = PUMP_SETPOINT_REGISTER if pump else request.get("start")
     action = request.get("action", "read")
     if route not in ("gateway", "ot"):
         raise ValueError("Select a connection.")
@@ -105,15 +140,19 @@ def operation(config, context, request):
         endpoint = f"Modbus TCP · {config.ot_ip}:{config.ot_port} · unit {config.unit}"
 
     if action == "read":
-        count = request.get("count")
+        count = 1 if pump else request.get("count")
         if type(count) is not int or not 1 <= count <= 125 or start + count > 65536:
             raise ValueError("Use a count of 1–125 within the address range.")
-        values = read(*target, start, count)
+        values = ([pump_setpoint(*target)] if pump and route == "gateway"
+                  else read(*target, start, count))
     elif action == "write":
         value = request.get("value")
         if type(value) is not int or not 0 <= value <= 65535:
             raise ValueError("Use a register value between 0 and 65535.")
-        write(*target, start, value)
+        if pump and route == "gateway":
+            pump_setpoint(*target, value)
+        else:
+            write(*target, start, value)
         values = [value]
     else:
         raise ValueError("Select a register operation.")

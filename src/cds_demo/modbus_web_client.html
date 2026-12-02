@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Modbus register client</title>
+<title>Sonata control demo</title>
 <style>
   :root {
     color-scheme: dark;
@@ -51,10 +51,17 @@
 <main>
   <header>
     <p>Sonata Modbus demonstrator</p>
-    <h1>Holding registers</h1>
+    <h1>Sonata control demo</h1>
   </header>
 
   <form id="register-form">
+    <fieldset>
+      <legend>Resource</legend>
+      <div class="routes">
+        <label><input type="radio" name="resource" value="pump" checked> Pump speed setpoint</label>
+        <label><input type="radio" name="resource" value="registers"> Holding registers</label>
+      </div>
+    </fieldset>
     <fieldset>
       <legend>Connection</legend>
       <div class="routes">
@@ -66,13 +73,13 @@
       <legend>Operation</legend>
       <div class="actions">
         <label><input type="radio" name="action" value="read" checked> Read</label>
-        <label><input type="radio" name="action" value="write"> Write one register</label>
+        <label><input type="radio" name="action" value="write"> Write</label>
       </div>
     </fieldset>
     <div class="range">
       <label>Start address <input type="number" name="start" min="0" max="65535" value="0" required></label>
       <label>Register count <input type="number" name="count" min="1" max="125" value="2" required></label>
-      <label hidden>New value (decimal) <input type="number" name="value" min="0" max="65535" value="4660" required disabled></label>
+      <label hidden>New value (decimal) <input type="number" name="value" min="0" max="65535" value="4128" required disabled></label>
     </div>
     <button type="submit">Read registers</button>
   </form>
@@ -95,15 +102,19 @@
 
   function updateOperation() {
     const writing = form.elements.action.value === "write";
-    form.elements.count.disabled = writing;
-    form.elements.count.closest("label").hidden = writing;
+    const pump = form.elements.resource.value === "pump";
+    form.elements.start.disabled = pump;
+    form.elements.start.closest("label").hidden = pump;
+    form.elements.count.disabled = pump || writing;
+    form.elements.count.closest("label").hidden = pump || writing;
     form.elements.value.disabled = !writing;
     form.elements.value.closest("label").hidden = !writing;
-    button.textContent = writing ? "Write register" : "Read registers";
+    const resource = pump ? "setpoint" : writing ? "register" : "registers";
+    button.textContent = (writing ? "Write " : "Read ") + resource;
   }
 
   form.addEventListener("change", (event) => {
-    if (event.target.name === "action") updateOperation();
+    if (["action", "resource"].includes(event.target.name)) updateOperation();
   });
   updateOperation();
 
@@ -112,7 +123,8 @@
     const fields = new FormData(form);
     button.disabled = true;
     statusLine.className = "";
-    statusLine.textContent = fields.get("action") === "write" ? "Writing register…" : "Reading registers…";
+    const pump = fields.get("resource") === "pump";
+    statusLine.textContent = button.textContent + "…";
     results.hidden = true;
     table.replaceChildren();
 
@@ -121,6 +133,7 @@
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
+          resource: fields.get("resource"),
           route: fields.get("route"),
           action: fields.get("action"),
           start: Number(fields.get("start")),
@@ -137,9 +150,10 @@
           row.insertCell().textContent = text;
         }
       }
-      const unit = result.values.length === 1 ? "register" : "registers";
+      const summary = pump ? "Pump speed setpoint: " + result.values[0] :
+        result.values.length === 1 ? "1 register" : result.values.length + " registers";
       statusLine.textContent = result.endpoint + " · " +
-        (result.action === "write" ? "Write acknowledged" : result.values.length + " " + unit);
+        (result.action === "write" ? "Write acknowledged · " : "") + summary;
       results.hidden = false;
     } catch (error) {
       statusLine.className = "error";

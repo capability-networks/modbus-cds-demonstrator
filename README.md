@@ -98,6 +98,35 @@ printf '\003\000\000\000\002' |
 
 With the on-board simulator in its initial state, the response is `03 04 10 00 10 01`.
 
+### Pump speed setpoint API
+
+Use `GET /api/v1/pumps/pump-1/speed-setpoint` to read the commanded
+setpoint and `PUT` with `Content-Type: application/json` to change it.
+The body is a JSON object with a single integer `value` field. The value
+uses the simulator's raw units. A successful response returns
+`{"value":4128}` for a setpoint of 4128.
+
+The HTTPS gateway maps this resource to holding register 15 of the
+configured OT device. The read and write go through the same parser and
+policy as `POST /modbus`. With the controlled-writes policy, setpoints
+4096 through 4351 are allowed. An out-of-policy value returns HTTP 403.
+A successful write means the OT device acknowledged the setpoint.
+
+```sh
+CERT=/tmp/sonata-demo-tls/cert.pem
+ENTERPRISE_IP=192.168.1.248
+PUMP_URL=https://sonata.test/api/v1/pumps/pump-1/speed-setpoint
+pump_request() {
+  curl --http1.1 -sS -i --cacert "$CERT" \
+    --resolve "sonata.test:443:$ENTERPRISE_IP" "$@" "$PUMP_URL"
+}
+
+pump_request
+pump_request -X PUT -H 'Content-Type: application/json' --data '{"value":4128}'
+pump_request -X PUT -H 'Content-Type: application/json' --data '{"value":5000}'
+pump_request  # The setpoint still reads back as 4128.
+```
+
 ## Run the Sonata smoke test
 
 With the on-board simulator in its initial state, run the following from the
@@ -181,7 +210,10 @@ web client with the certificate used to build Sonata's firmware.
 ```
 
 Open `http://127.0.0.1:8080` and choose **Via Sonata HTTPS** or **Direct to OT
-device**. You can read holding registers or write one register at a time. By default it uses
+device**. The default **Pump speed setpoint** mode uses the Sonata JSON API
+over HTTPS and accesses the same setpoint directly over Modbus TCP in OT
+mode. Select **Holding registers** to read a range or write an individual
+register using the raw Modbus interface. By default the client uses
 `192.168.1.248:443` for Sonata and `192.168.10.11:502`, unit 1, for the OT
 device. Use `--gateway-ip`, `--ot-ip`, `--ot-port`, or `--unit` if your lab
 uses different settings. Run the client without `sudo`.
