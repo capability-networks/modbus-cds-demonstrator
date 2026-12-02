@@ -277,6 +277,7 @@ if tcpIngressEnabled then
         add_deps(enterpriseStack.netapi, enterpriseStack.tcpip, "freestanding")
         if proxyEnabled then
             add_defines("GATEWAY_MODBUS_TCP_PROXY")
+            add_includedirs("src/modbus", "third_party/github.com/stephane/libmodbus/src")
             add_deps("modbus_parser", "string")
         end
     target_end()

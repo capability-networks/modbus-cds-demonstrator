@@ -3,6 +3,7 @@
 #ifdef GATEWAY_MODBUS_TCP_PROXY
 #	include "modbus_parser.h"
 #	include "modbus_reply.hh"
+#	include <modbus.h>
 #endif
 
 #include <NetAPI.h>
@@ -79,6 +80,12 @@ namespace
 
 	uint8_t modbus_exception(int error)
 	{
+		// libmodbus validates the confirmation before returning these errors.
+		if (error <= -EMBXILFUN && error >= -EMBXGTAR &&
+		    error != -(MODBUS_ENOBASE + MODBUS_EXCEPTION_NOT_DEFINED))
+		{
+			return -(error + MODBUS_ENOBASE);
+		}
 		switch (error)
 		{
 			case -EOPNOTSUPP: return IllegalFunction;
