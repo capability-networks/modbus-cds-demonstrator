@@ -11,8 +11,9 @@ An enterprise client sends a Modbus protocol data unit (PDU) over HTTPS. The gat
 This is a lab demonstrator of a compartmentalised Modbus gateway on CHERIoT and
 Sonata One. In the tested setup, an enterprise client reads holding registers
 from a PyModbus server on the OT VLAN. With `--gateway-read-only=y`, the gateway
-rejects register writes with HTTP 403. The default demo policy allows supported
-writes. Run the demonstrator on an isolated lab network.
+rejects register writes with HTTP 403. The default demo policy allows
+holding-register writes. Coil writes require a TOML policy. Run the
+demonstrator on an isolated lab network.
 
 ## Architecture
 
@@ -54,6 +55,20 @@ The credential script expects a new output directory. It creates a self-signed c
 
 Configure the Ethernet link to carry both demo VLANs as tagged traffic. With `--gateway-ot-host` omitted, the gateway uses an on-board simulation with 16 holding registers. To use a device or simulator on the OT VLAN, add `--gateway-ot-host=<host>` when configuring the build. The gateway connects on TCP port 502 and defaults to Modbus unit ID 1. Set `--gateway-ot-unit=<id>` to override it.
 
+For a direct Mac-to-Sonata link without DHCP, add these options to the same
+xmake configuration:
+
+```sh
+--gateway-enterprise-ipv4=192.168.1.248 --gateway-ot-ipv4=192.168.10.248
+```
+
+These set the board's own addresses. Each static endpoint uses a /24 mask
+and reaches peers directly on its VLAN. DHCP stays enabled on any endpoint
+whose static address is omitted. With the example addresses, configure the
+Mac as `192.168.1.10/24` on VLAN 200 and `192.168.10.11/24` on VLAN 100.
+For PyModbus, keep `--gateway-ot-host=192.168.10.11` as the remote server
+address. Use an IPv4 literal for the OT host with this static setup.
+
 For UART diagnostics, add `--gateway-network-trace=y` to the xmake
 configuration and rebuild. This traces received Ethernet frames, VLAN handling,
 and decisions in both firewalls. The option defaults to off. The TCP/IP startup
@@ -82,6 +97,35 @@ printf '\003\000\000\000\002' |
 ```
 
 With the on-board simulator in its initial state, the response is `03 04 10 00 10 01`.
+
+### Pump speed setpoint API
+
+Use `GET /api/v1/pumps/pump-1/speed-setpoint` to read the commanded
+setpoint and `PUT` with `Content-Type: application/json` to change it.
+The body is a JSON object with a single integer `value` field. The value
+uses the simulator's raw units. A successful response returns
+`{"value":4128}` for a setpoint of 4128.
+
+The HTTPS gateway maps this resource to holding register 15 of the
+configured OT device. The read and write go through the same parser and
+policy as `POST /modbus`. With the controlled-writes policy, setpoints
+4096 through 4351 are allowed. An out-of-policy value returns HTTP 403.
+A successful write means the OT device acknowledged the setpoint.
+
+```sh
+CERT=/tmp/sonata-demo-tls/cert.pem
+ENTERPRISE_IP=192.168.1.248
+PUMP_URL=https://sonata.test/api/v1/pumps/pump-1/speed-setpoint
+pump_request() {
+  curl --http1.1 -sS -i --cacert "$CERT" \
+    --resolve "sonata.test:443:$ENTERPRISE_IP" "$@" "$PUMP_URL"
+}
+
+pump_request
+pump_request -X PUT -H 'Content-Type: application/json' --data '{"value":4128}'
+pump_request -X PUT -H 'Content-Type: application/json' --data '{"value":5000}'
+pump_request  # The setpoint still reads back as 4128.
+```
 
 ## Run the Sonata smoke test
 
@@ -124,6 +168,37 @@ credentials. If you set a different server unit with `--unit`, set
 you can run the same HTTPS smoke test before making any writes.
 Keep the Modbus TCP listener on the lab OT network.
 
+## Run the HTTPS demo with Docker Compose
+
+On a native Linux host with Docker Engine and current Docker Compose v2,
+connect a dedicated Ethernet interface to Sonata directly or through a switch
+port carrying tagged VLANs 100 and 200. The launcher uses Docker macvlan to
+create the tagged subinterfaces and starts the PyModbus simulator and web UI.
+Use a lab link with the demo addresses available.
+
+Flash Sonata with the HTTPS firmware once. Build it with the static address
+options above and `--gateway-ot-host=192.168.10.11`. Keep the
+`cert.pem` used for that build. For a controlled-write demonstration, also
+select `--gateway-policy=src/cds_demo/policies/controlled-writes.toml` as
+described below.
+
+From the repository root, replace `enp3s0` with the Linux interface connected
+to Sonata and run:
+
+```sh
+src/cds_demo/start-demo.sh up enp3s0 /tmp/sonata-demo-tls/cert.pem
+src/cds_demo/start-demo.sh check enp3s0
+```
+
+Open `http://127.0.0.1:8080` on the Linux host. The browser port is
+loopback-only. Set `CDS_WEB_PORT` if that port is already in use. The UI
+joins both lab VLANs so it can compare a request through Sonata with the
+same request sent directly to the simulator. The `check` command reads
+one holding register along both paths and compares the results.
+
+Stop the demo with `src/cds_demo/start-demo.sh down enp3s0`. Use the manual
+Sonata and PyModbus instructions above for a direct macOS setup.
+
 ## Use the Modbus web client
 
 Using the Python environment for the external OT simulator, start the local
@@ -135,7 +210,10 @@ web client with the certificate used to build Sonata's firmware.
 ```
 
 Open `http://127.0.0.1:8080` and choose **Via Sonata HTTPS** or **Direct to OT
-device**. You can read holding registers or write one register at a time. By default it uses
+device**. The default **Pump speed setpoint** mode uses the Sonata JSON API
+over HTTPS and accesses the same setpoint directly over Modbus TCP in OT
+mode. Select **Holding registers** to read a range or write an individual
+register using the raw Modbus interface. By default the client uses
 `192.168.1.248:443` for Sonata and `192.168.10.11:502`, unit 1, for the OT
 device. Use `--gateway-ip`, `--ot-ip`, `--ot-port`, or `--unit` if your lab
 uses different settings. Run the client without `sudo`.
@@ -149,6 +227,144 @@ simulator's range (0–15). The client will report **Blocked by the gateway
 policy (HTTP 403)**. The same write via **Direct to OT device** succeeds
 against the simulator. Use a direct read to check the value and restore it
 afterward if you want to repeat the smoke test.
+
+### Build with a TOML gateway policy
+
+Select a policy when configuring the firmware. The build requires the CHERIoT
+Rust compiler and a host C linker (`build-essential` in the devcontainer).
+For an external OT simulator, include your usual `--gateway-ot-host` setting.
+
+```sh
+xmake config --sdk=/cheriot-tools/ --board=sonata \
+  --rc=/cheriot-tools/bin/rustc \
+  --gateway-tls-credentials=/path/to/credentials.h \
+  --gateway-read-only=n \
+  --gateway-policy=src/cds_demo/policies/read-only.toml
+xmake
+```
+
+The host build validates the TOML and compiles it into a static Rust rule
+table, recording the source path and SHA-256 in Cargo's build output. Edit
+the policy and rebuild and flash the image to change the policy on the board.
+Omit the option on a clean configuration or pass `--gateway-policy=` to
+return to the existing C++ policy modes.
+
+The example [read-only policy](src/cds_demo/policies/read-only.toml) permits
+holding-register reads within registers 0–15. The
+[deny-all policy](src/cds_demo/policies/deny-all.toml) permits no requests.
+A version 1 policy must declare `default = "deny"` and may contain up to 64
+`[[allow]]` rules. Each rule defines an `operation`, an inclusive
+`first_register` and `last_register`, and a positive `max_quantity`.
+Supported reads are `read_holding_registers`, `read_input_registers`,
+`read_coils`, and `read_discrete_inputs`. For bit reads, the address fields
+still use the names `first_register` and `last_register`. The write operations
+are `write_single_register`, `write_multiple_registers`, `write_single_coil`,
+and `write_multiple_coils`. Coil writes require a TOML policy.
+
+Write rules may set inclusive `min_value` and `max_value` limits. An
+omitted bound uses the operation's full range on that side (0–65535 for
+registers and 0–1 for coils). All values in a multi-write and the entire
+address range must match one rule before the request goes to OT. Limits
+on read rules are rejected during the build.
+
+To exercise the four address spaces, select
+`--gateway-policy=src/cds_demo/policies/read-spaces.toml` and run:
+
+```sh
+CDS_SMOKE_PROFILE=read-spaces sh src/cds_demo/smoke_test.sh \
+  "$ENTERPRISE_IP" /tmp/sonata-demo-tls/cert.pem
+```
+
+The profile permits coil address 0 and denies discrete input address 0.
+Both demo OT endpoints provide the same data for these checks.
+The [controlled-writes profile](src/cds_demo/policies/controlled-writes.toml)
+permits selected holding-register writes and limits coil 0 to off and coils
+8–9 to on. Select it with `--gateway-policy` and run the policy smoke test
+with `CDS_SMOKE_PROFILE=controlled-writes` against a simulator. This test
+writes to the simulator and checks by reading back after denied writes.
+Restart the simulator to restore its initial coil values.
+
+The Rust decision compartment checks the normalized operation without
+parsing TOML or allocating memory. One rule must cover the entire request.
+For the read-only profile, a read of register 15 should succeed, a read of
+registers 15–16 should return HTTP 403, and a write should return HTTP 403.
+Run the evaluator tests on a host Rust toolchain with
+`cargo test --locked --manifest-path src/cds/policy_table/Cargo.toml`.
+
+## Modbus TCP framing demo
+
+This Sonata image listens on VLAN 200, TCP port 502. It returns Modbus
+exception 1 (Illegal Function) for each complete frame and preserves the
+client's transaction and unit IDs. Only the client-side network stack is
+linked. The listener closes connections on invalid framing, after 10 seconds
+idle, or when a started frame takes more than 5 seconds to complete.
+
+Configure and build the separate image in the devcontainer:
+
+```sh
+xmake config -c --sdk=/cheriot-tools/ --board=sonata \
+  --gateway-modbus-tcp=y --gateway-enterprise-ipv4=192.168.1.248 \
+  --builddir=build/modbus-tcp-framing
+xmake build modbus_tcp_framing_demo
+/cheriot-tools/bin/cheriot-audit --board build/modbus-tcp-framing/board.json \
+  --firmware-report build/modbus-tcp-framing/cheriot/cheriot/release/modbus_tcp_framing_demo.json \
+  --module policy/security.rego --query data.my_policy.framing_allow
+xmake run modbus_tcp_framing_demo
+```
+
+The xmake run step produces a slot 1 UF2. Copy that image to the SONATA
+volume from the host if the devcontainer cannot access the volume. After
+reset, run the smoke test from the Mac with the demo's PyModbus environment:
+
+```sh
+python3 src/cds_demo/modbus_tcp_framing_smoke.py 192.168.1.248 --timeouts
+```
+
+## Modbus TCP policy proxy demo
+
+The proxy accepts plain Modbus TCP on VLAN 200, port 502. Client unit **1**
+maps to the configured device on VLAN 100. The OT unit is selected by
+`--gateway-ot-unit` and defaults to 1. Each mapped PDU goes through the
+same parser, enforcement point and TOML policy as the HTTPS gateway.
+The reply uses the original client's transaction and unit IDs.
+
+Use the external PyModbus simulator and select the controlled-writes policy:
+
+```sh
+xmake config -c --sdk=/cheriot-tools/ --board=sonata \
+  --rc=/cheriot-tools/bin/rustc --gateway-modbus-tcp-proxy=y \
+  --gateway-enterprise-ipv4=192.168.1.248 --gateway-ot-ipv4=192.168.10.248 \
+  --gateway-ot-host=192.168.10.11 \
+  --gateway-policy=src/cds_demo/policies/controlled-writes.toml \
+  --builddir=build/modbus-tcp-proxy
+xmake build modbus_tcp_proxy_demo
+/cheriot-tools/bin/cheriot-audit --board build/modbus-tcp-proxy/board.json \
+  --firmware-report build/modbus-tcp-proxy/cheriot/cheriot/release/modbus_tcp_proxy_demo.json \
+  --module policy/security.rego --query data.my_policy.proxy_allow
+xmake run modbus_tcp_proxy_demo
+```
+
+The proxy reports unmapped units as `0x0a` (Gateway Path Unavailable)
+and policy denials as `0x02` (Illegal Data Address), including denials of
+write values. A malformed PDU reports `0x03`. A malformed TCP header closes
+the connection. Recognised OT Modbus exceptions pass through. An OT timeout
+returns `0x0b`, and other downstream failures return `0x04`. The proxy leaves
+write retries to the client.
+
+With the updated simulator running and the proxy image flashed, run the
+following from the Mac using the same PyModbus environment as the simulator.
+The test writes to the simulator and restores its original setpoint.
+
+```sh
+python3 src/cds_demo/modbus_tcp_proxy_smoke.py 192.168.1.248
+```
+
+For the exception and missing-acknowledgement checks, restart the OT simulator
+with `--proxy-faults` and pass `--faults` to the smoke test. In this mode the
+simulator returns Device Busy for a single read of register 13, counts lost
+acknowledgements in register 14, and applies a write of `0x10fe` to register 15
+without sending its acknowledgement. The test checks the timeout and reads
+back the setpoint and counter to verify that the proxy sent exactly one write.
 
 ## Repository layout
 

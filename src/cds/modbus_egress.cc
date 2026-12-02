@@ -3,6 +3,10 @@
 #include "modbus_buffer.hh"
 #include "modbus_ot_endpoint.h"
 
+#ifdef GATEWAY_MODBUS_TRACE
+#	include <debug.hh>
+using ModbusTrace = ConditionalDebug<true, "Modbus egress">;
+#endif
 #include <errno.h>
 #include <string.h>
 
@@ -35,9 +39,14 @@ int modbus_egress_execute(const ModbusOperation *input, ModbusReply *reply)
 
 	if (response.kind != operation.kind || response.function != operation.function ||
 	    response.start != operation.start || response.quantity != operation.quantity ||
-	    (operation.kind == ModbusOperationKind::WriteSingleRegister &&
+	    ((operation.kind == ModbusOperationKind::WriteSingleRegister ||
+	      operation.kind == ModbusOperationKind::WriteSingleCoil) &&
 	     response.values[0] != operation.values[0]))
 	{
+#ifdef GATEWAY_MODBUS_TRACE
+		ModbusTrace::log("Reply mismatch for function {} at {} quantity {}",
+		                 operation.function, operation.start, operation.quantity);
+#endif
 		return -EBADMSG;
 	}
 	if (!modbus_claim_buffer<Permission::Store>(reply, sizeof(response)))

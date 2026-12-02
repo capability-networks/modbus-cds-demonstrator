@@ -1746,7 +1746,7 @@ rule("cheriot.rust.crate", function()
 		local userflags = target:values("cheriot.rust.crate.cargoflags")
 		if userflags then
 			if type(userflags) == "table" then
-				table.join(cargoflags, userflags)
+				cargoflags = table.join(cargoflags, userflags)
 			end
 
 			if type(userflags) == "string" then

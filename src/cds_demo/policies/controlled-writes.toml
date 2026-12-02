@@ -1,0 +1,44 @@
+version = 1
+default = "deny"
+
+[[allow]]
+operation = "read_holding_registers"
+first_register = 0
+last_register = 15
+max_quantity = 16
+
+[[allow]]
+operation = "read_coils"
+first_register = 0
+last_register = 15
+max_quantity = 16
+
+[[allow]]
+operation = "write_single_register"
+first_register = 15
+last_register = 15
+max_quantity = 1
+min_value = 4096
+max_value = 4351
+
+[[allow]]
+operation = "write_multiple_registers"
+first_register = 12
+last_register = 13
+max_quantity = 2
+min_value = 4096
+max_value = 4351
+
+[[allow]]
+operation = "write_single_coil"
+first_register = 0
+last_register = 0
+max_quantity = 1
+max_value = 0
+
+[[allow]]
+operation = "write_multiple_coils"
+first_register = 8
+last_register = 9
+max_quantity = 2
+min_value = 1

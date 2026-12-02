@@ -11,13 +11,30 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        variant: [sail, sonata-simulated-ot, sonata-external-ot]
+        include:
+          - variant: sail
+            target: modbus_cds_demo
+            audit: sail_allow
+          - variant: sonata-simulated-ot
+            target: modbus_cds_demo
+            audit: simulated_allow
+          - variant: sonata-external-ot
+            target: modbus_cds_demo
+            audit: external_allow
+          - variant: sonata-modbus-framing
+            target: modbus_tcp_framing_demo
+            audit: framing_allow
+          - variant: sonata-modbus-proxy
+            target: modbus_tcp_proxy_demo
+            audit: proxy_allow
     container:
       image: ghcr.io/cheriot-platform/devcontainer:latest
       options: --user root
     env:
       XMAKE_ROOT: y
       VARIANT: ${{ matrix.variant }}
+      TARGET: ${{ matrix.target }}
+      AUDIT_RULE: ${{ matrix.audit }}
 
     steps:
       - name: Checkout repository with submodules
@@ -25,22 +42,39 @@ jobs:
         with:
           submodules: true
 
+      - name: Install host compiler for the Rust policy build
+        if: matrix.variant == 'sonata-modbus-proxy'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential
+
       - name: Configure and build with xmake
         run: |
           set -eu
           set -- --sdk=/cheriot-tools/
-          if [ "$VARIANT" = sail ]; then
-            set -- "$@" --board=sail
-          else
-            tls_dir="$RUNNER_TEMP/sonata-demo-tls"
-            sh src/cds_demo/generate_tls_credentials.sh "$tls_dir"
-            set -- "$@" --board=sonata "--gateway-tls-credentials=$tls_dir/credentials.h"
-            if [ "$VARIANT" = sonata-external-ot ]; then
-              set -- "$@" --gateway-ot-host=192.0.2.10
-            fi
-          fi
+          case "$VARIANT" in
+            sail)
+              set -- "$@" --board=sail
+              ;;
+            sonata-modbus-framing)
+              set -- "$@" --board=sonata --gateway-modbus-tcp=y
+              ;;
+            sonata-modbus-proxy)
+              set -- "$@" --board=sonata --gateway-modbus-tcp-proxy=y \
+                --rc=/cheriot-tools/bin/rustc --gateway-ot-host=192.0.2.10 \
+                --gateway-policy=src/cds_demo/policies/controlled-writes.toml
+              ;;
+            sonata-simulated-ot|sonata-external-ot)
+              tls_dir="$RUNNER_TEMP/sonata-demo-tls"
+              sh src/cds_demo/generate_tls_credentials.sh "$tls_dir"
+              set -- "$@" --board=sonata "--gateway-tls-credentials=$tls_dir/credentials.h"
+              if [ "$VARIANT" = sonata-external-ot ]; then
+                set -- "$@" --gateway-ot-host=192.0.2.10
+              fi
+              ;;
+          esac
           xmake config "$@"
-          xmake
+          xmake build "$TARGET"
 
       - name: Audit firmware privilege separation
         run: |
@@ -48,18 +82,12 @@ jobs:
           audit() {
             /cheriot-tools/bin/cheriot-audit \
               --board build/board.json \
-              --firmware-report build/cheriot/cheriot/release/modbus_cds_demo.json \
+              --firmware-report "build/cheriot/cheriot/release/$TARGET.json" \
               --module policy/security.rego \
               --query "$1"
           }
 
-          case "$VARIANT" in
-            sail) query='data.my_policy.sail_allow' ;;
-            sonata-simulated-ot) query='data.my_policy.simulated_allow' ;;
-            sonata-external-ot) query='data.my_policy.external_allow' ;;
-          esac
-
-          result=$(audit "$query")
+          result=$(audit "data.my_policy.$AUDIT_RULE")
           echo "Policy result: $result"
           if [ "$result" != true ]; then
             audit '{"rtos_valid": data.rtos.valid, "endpoint": data.my_policy.endpoint, "violations": sort(data.my_policy.violations)}'

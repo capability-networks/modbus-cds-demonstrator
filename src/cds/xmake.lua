@@ -1,19 +1,21 @@
 local libmodbus = path.join(os.projectdir(), "third_party/github.com/stephane/libmodbus/src")
 
-option("gateway-regorus")
-    set_default(false)
-    set_showmenu(true)
-    set_description("Use the experimental Regorus Modbus decision policy")
-option_end()
-
 option("gateway-read-only")
     set_default(false)
     set_showmenu(true)
     set_description("Allow holding-register reads and deny writes in the demo policy")
 option_end()
 
-if has_config("gateway-read-only") and has_config("gateway-regorus") then
-    raise("Choose either gateway-read-only or gateway-regorus")
+option("gateway-policy")
+    set_default("")
+    set_showmenu(true)
+    set_description("TOML policy to compile into the gateway decision compartment")
+option_end()
+
+local policyFile = get_config("gateway-policy")
+local usePolicyTable = policyFile and policyFile ~= ""
+if usePolicyTable and has_config("gateway-read-only") then
+    raise("Choose either gateway-policy or gateway-read-only")
 end
 
 compartment("modbus_parser")
@@ -30,11 +32,16 @@ target_end()
 compartment("policy_decision")
     set_default(false)
     add_files("policy_decision.cc")
-    if has_config("gateway-regorus") then
-        add_defines("GATEWAY_REGORUS", "CHERIOT_NO_AMBIENT_MALLOC")
-        add_files("policy_rego/Cargo.toml", {rule = "cheriot.rust.crate"})
-        add_values("cheriot.rust.crate.cargoflags", "--locked")
-        add_deps("freestanding", "softfloat64")
+    if usePolicyTable then
+        local absolutePolicy = path.absolute(policyFile, os.projectdir())
+        -- Pass the selected policy to Cargo without a shell or a shared
+        -- generated file. Cargo tracks both the path and its contents.
+        local cargoPolicy = absolutePolicy:gsub("\\", "\\\\"):gsub('"', '\\"')
+        add_defines("GATEWAY_POLICY_TABLE")
+        add_files("policy_table/Cargo.toml", {rule = "cheriot.rust.crate"})
+        add_values("cheriot.rust.crate.cargoflags", "--locked",
+                   '--config=env.CDS_GATEWAY_POLICY.value="' .. cargoPolicy .. '"',
+                   "--config=env.CDS_GATEWAY_POLICY.force=true")
     elseif has_config("gateway-read-only") then
         add_defines("GATEWAY_READ_ONLY")
     end
@@ -55,5 +62,9 @@ function add_modbus_egress(endpoint)
         add_files(path.join(gatewayDir, "modbus_egress.cc"))
         add_defines('MODBUS_OT_ENDPOINT_COMPARTMENT="' .. endpoint .. '"')
         add_deps(endpoint, "freestanding", "compartment_helpers")
+        if has_config("gateway-network-trace") then
+            add_defines("GATEWAY_MODBUS_TRACE")
+            add_deps("debug")
+        end
     target_end()
 end

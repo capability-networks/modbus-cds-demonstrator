@@ -65,12 +65,21 @@ namespace
 	 */
 	NetworkInterface_t interface;
 
-	// Default values for the network configuration.  These will be overridden
-	// by DHCP.
+	const uint8_t NetMask[4] = {255, 255, 255, 0};
+
+#ifdef CHERIOT_NET_STATIC_IPV4
+	// Static demo endpoints communicate directly with peers on their VLAN.
+	constexpr bool UseIPv4DHCP       = false;
+	const uint8_t IPAddress[4]        = {CHERIOT_NET_STATIC_IPV4};
+	const uint8_t GatewayAddress[4]   = {};
+	const uint8_t DNSServerAddress[4] = {};
+#else
+	// Default values for the network configuration, overridden by DHCP.
+	constexpr bool UseIPv4DHCP       = true;
 	const uint8_t IPAddress[4]        = {192, 168, 1, 248};
-	const uint8_t NetMask[4]          = {255, 255, 255, 0};
 	const uint8_t GatewayAddress[4]   = {192, 168, 0, 1};
 	const uint8_t DNSServerAddress[4] = {8, 8, 8, 8};
+#endif
 
 } // namespace
 
@@ -96,8 +105,7 @@ void __cheri_compartment(CHERIOT_NET_TCPIP_COMPARTMENT) network_start()
 	                      GatewayAddress,
 	                      DNSServerAddress,
 	                      mac);
-	// Enable DHCP
-	endpointIPv4.bits.bWantDHCP = pdTRUE;
+	endpointIPv4.bits.bWantDHCP = UseIPv4DHCP;
 
 	// FIXME: Factor this out into a template so that we can get rid of the
 	// ifdefs.

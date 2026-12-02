@@ -926,8 +926,10 @@ int network_socket_close(Timeout            *t,
 					  {
 						  auto ret = with_freertos_timeout(
 						    t, rawSocket, FREERTOS_SO_RCVTIMEO, [&] {
+							    // Discard buffered bytes while closing. Peeking
+							    // would leave the same data queued on every poll.
 							    return FreeRTOS_recv(
-							      rawSocket, nullptr, 1, FREERTOS_MSG_PEEK);
+							      rawSocket, nullptr, std::numeric_limits<size_t>::max(), 0);
 						    });
 
 						  // `FreeRTOS_recv` can return
@@ -940,6 +942,7 @@ int network_socket_close(Timeout            *t,
 						  {
 							  Timeout sleep{1};
 							  thread_sleep(&sleep);
+							  t->elapse(sleep.elapsed);
 						  }
 					  } while (!terminated && t->may_block());
 				  }

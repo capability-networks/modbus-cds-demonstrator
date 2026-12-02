@@ -18,6 +18,8 @@ namespace
 	constexpr size_t WriteDataOffset = 1 + 2 + 2 + 1;
 	static_assert(ModbusMaxPduLength == MODBUS_MAX_PDU_LENGTH);
 	static_assert(ModbusOperation::MaxWriteRegisters == MODBUS_MAX_WRITE_REGISTERS);
+	static_assert(ModbusReply::MaxReadBits == MODBUS_MAX_READ_BITS);
+	static_assert(ModbusOperation::MaxWriteCoils == MODBUS_MAX_WRITE_BITS);
 
 	struct Input
 	{
@@ -62,8 +64,18 @@ namespace
 	{
 		switch (function)
 		{
+			case MODBUS_FC_READ_COILS:
+				return ModbusOperationKind::ReadCoils;
+			case MODBUS_FC_READ_DISCRETE_INPUTS:
+				return ModbusOperationKind::ReadDiscreteInputs;
 			case MODBUS_FC_READ_HOLDING_REGISTERS:
 				return ModbusOperationKind::ReadHoldingRegisters;
+			case MODBUS_FC_READ_INPUT_REGISTERS:
+				return ModbusOperationKind::ReadInputRegisters;
+			case MODBUS_FC_WRITE_SINGLE_COIL:
+				return ModbusOperationKind::WriteSingleCoil;
+			case MODBUS_FC_WRITE_MULTIPLE_COILS:
+				return ModbusOperationKind::WriteMultipleCoils;
 			case MODBUS_FC_WRITE_SINGLE_REGISTER:
 				return ModbusOperationKind::WriteSingleRegister;
 			case MODBUS_FC_WRITE_MULTIPLE_REGISTERS:
@@ -73,7 +85,7 @@ namespace
 		}
 	}
 
-	bool decode_register_operation(Input &input, ModbusOperation &request)
+	bool decode_operation(Input &input, ModbusOperation &request)
 	{
 		modbus_t ctx{};
 		ctx.backend = &backend;
@@ -85,22 +97,50 @@ namespace
 		}
 
 		request.start = read_u16(parsed + 1);
-		if (request.kind == ModbusOperationKind::WriteSingleRegister)
+		if (request.kind == ModbusOperationKind::WriteSingleRegister ||
+		    request.kind == ModbusOperationKind::WriteSingleCoil)
 		{
+			const auto value = read_u16(parsed + 3);
+			if (request.kind == ModbusOperationKind::WriteSingleCoil &&
+			    value != 0 && value != 0xff00)
+			{
+				return false;
+			}
 			request.quantity = 1;
-			request.values[0] = read_u16(parsed + 3);
+			request.values[0] = request.kind == ModbusOperationKind::WriteSingleCoil
+			                      ? uint16_t(value == 0xff00) : value;
 			return true;
 		}
 
 		request.quantity = read_u16(parsed + 3);
-		bool isRead = request.kind == ModbusOperationKind::ReadHoldingRegisters;
-		const uint16_t limit = isRead ? MODBUS_MAX_READ_REGISTERS : MODBUS_MAX_WRITE_REGISTERS;
+		const bool isRegisterWrite = request.kind == ModbusOperationKind::WriteMultipleRegisters;
+		const bool isCoilWrite = request.kind == ModbusOperationKind::WriteMultipleCoils;
+		const bool isBitRead = request.kind == ModbusOperationKind::ReadCoils ||
+		                       request.kind == ModbusOperationKind::ReadDiscreteInputs;
+		const uint16_t limit = isBitRead       ? MODBUS_MAX_READ_BITS :
+		                       isCoilWrite     ? MODBUS_MAX_WRITE_BITS :
+		                       isRegisterWrite ? MODBUS_MAX_WRITE_REGISTERS :
+		                                         MODBUS_MAX_READ_REGISTERS;
 		if (request.quantity == 0 || request.quantity > limit ||
 		    uint32_t(request.start) + request.quantity > uint32_t{UINT16_MAX} + 1)
 		{
 			return false;
 		}
-		if (!isRead)
+		if (isCoilWrite)
+		{
+			const size_t bytes = (request.quantity + 7) / 8;
+			const unsigned usedBits = request.quantity % 8;
+			if (parsed[WriteDataOffset - 1] != bytes ||
+			    (usedBits != 0 && (parsed[WriteDataOffset + bytes - 1] >> usedBits) != 0))
+			{
+				return false;
+			}
+			for (size_t i = 0; i < bytes; ++i)
+			{
+				request.values[i / 2] |= uint16_t(parsed[WriteDataOffset + i]) << (8 * (i % 2));
+			}
+		}
+		if (isRegisterWrite)
 		{
 			if (parsed[WriteDataOffset - 1] != 2 * request.quantity)
 			{
@@ -139,7 +179,7 @@ int modbus_parse_and_execute(const uint8_t *pdu, size_t length, ModbusReply *rep
 	request.kind = classify(request.function);
 	Input input{snapshot, length};
 	if (request.kind != ModbusOperationKind::Unclassified &&
-	    !decode_register_operation(input, request))
+	    !decode_operation(input, request))
 	{
 		return -EBADMSG;
 	}

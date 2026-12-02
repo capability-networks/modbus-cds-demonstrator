@@ -11,6 +11,10 @@ function add_https_ingress(stack, credentials)
                         path.join(bearssl, "inc"), path.join(bearssl, "src"))
         add_defines("BR_INT128=0", "BR_UMUL128=0", "BR_USE_UNIX_TIME=0",
                     'CDS_TLS_CREDENTIALS="' .. credentials .. '"')
+        if has_config("gateway-network-trace") then
+            add_defines("GATEWAY_MODBUS_TRACE")
+            add_deps("debug")
+        end
         add_files(path.join(sourceDir, "https_ingress.cc"))
         for _, dir in ipairs({"aead", "codec", "ec", "hash", "int", "mac", "rand",
                               "rsa", "ssl", "symcipher", "x509"}) do

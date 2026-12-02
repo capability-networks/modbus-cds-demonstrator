@@ -2,7 +2,7 @@
 
 CHERIoT Audit checks the linker report for the gateway firmware. The Rego policy requires the ingress, parser, enforcement, decision and egress compartments to expose the expected call path. It also checks the following boundaries.
 
-- Only egress can invoke the selected OT endpoint. The simulated endpoint has no OT TCP connection authority. The external endpoint holds one OT TCP connection capability for port 502. The HTTPS ingress holds one enterprise TCP listener capability for port 443.
+- Only egress can invoke the selected OT endpoint. The simulated endpoint has no OT TCP connection authority. The external endpoint holds one OT TCP connection capability for port 502. The HTTPS ingress holds one enterprise TCP listener capability for port 443. The Modbus TCP ingress holds one enterprise TCP listener capability for port 502.
 - Enterprise and OT have separate stack compartments and socket sealing keys. Only the respective firewall can call its port of the shared Ethernet driver.
 - The shared Ethernet driver owns the Ethernet SPI capability and can acknowledge its interrupt. The Sonata entropy compartment may observe the interrupt without acknowledging it.
 - Gateway compartments have no shared-object imports. Thread entry points cannot start execution directly in the parser, policy compartments, egress or OT endpoint.
@@ -17,6 +17,16 @@ cheriot-audit \
   --query 'data.my_policy.allow'
 ```
 
-A passing audit returns `true`. For diagnostics, query `sort(data.my_policy.violations)` for the gateway rules and `data.rtos.valid` for built-in RTOS checks. CI checks the simulated and external OT variants separately. The network-free Sail build uses `data.my_policy.sail_allow`.
+A passing audit returns `true`. For diagnostics, query `sort(data.my_policy.violations)` for the gateway rules and `data.rtos.valid` for built-in RTOS checks. CI builds and audits each variant with its own query under `data.my_policy`.
 
-The audit checks static authority recorded at link time. The Modbus decision compartment still uses the demo allow policy. Review the configured OT hostname separately to confirm it is the intended device. The shared Ethernet driver and its VLAN handling remain trusted for traffic separation.
+| Variant | Firmware target | Audit query |
+| --- | --- | --- |
+| Network-free Sail | `modbus_cds_demo` | `sail_allow` |
+| Sonata HTTPS with simulated OT | `modbus_cds_demo` | `simulated_allow` |
+| Sonata HTTPS with external OT | `modbus_cds_demo` | `external_allow` |
+| Sonata Modbus TCP framing | `modbus_tcp_framing_demo` | `framing_allow` |
+| Sonata Modbus TCP proxy | `modbus_tcp_proxy_demo` | `proxy_allow` |
+
+For a local audit, substitute the target and query from the table. Use the board and firmware reports from the same build directory. The proxy audit requires the TCP ingress to call the parser, the parser to call the policy enforcement point, and the policy enforcement point to call both the policy decision point and egress. Only egress can invoke the OT endpoint. The framing audit checks a listener with no OT stack or gateway request-processing compartments.
+
+The audit checks static authority recorded at link time. The selected TOML policy determines which requests the decision compartment allows at runtime. The proxy CI build uses the controlled-writes policy. Review the configured OT hostname separately to confirm it is the intended device. The shared Ethernet driver and its VLAN handling remain trusted for traffic separation.

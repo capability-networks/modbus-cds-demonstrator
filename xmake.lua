@@ -21,6 +21,24 @@ option("modbus-shared-ethernet")
     set_description("Enable the shared Ethernet driver")
 option_end()
 
+option("gateway-modbus-tcp")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Build the Sonata Modbus TCP framing demo")
+option_end()
+
+option("gateway-modbus-tcp-proxy")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Build the single-device Modbus TCP policy proxy")
+option_end()
+
+option("gateway-modbus-tcp-trace")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Trace Modbus TCP ingress without Ethernet packet logs")
+option_end()
+
 option("gateway-network-trace")
     set_default(false)
     set_showmenu(true)
@@ -32,6 +50,31 @@ option("gateway-tls-credentials")
     set_showmenu(true)
     set_description("Path to the private credentials header for the enterprise HTTPS health endpoint")
 option_end()
+
+local function parse_gateway_ipv4(address)
+    local a, b, c, d = address:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if a then
+        a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+        if a >= 1 and a <= 223 and a ~= 127 and b <= 255 and c <= 255
+            and d >= 1 and d <= 254 then
+            return ("%d,%d,%d,%d"):format(a, b, c, d)
+        end
+    end
+end
+
+for _, side in ipairs({"enterprise", "ot"}) do
+    option("gateway-" .. side .. "-ipv4")
+        set_default("")
+        set_showmenu(true)
+        set_description("Static Sonata IPv4 address on the " .. side .. " VLAN (/24). Omit for DHCP")
+        after_check(function(option)
+            local address = option:value()
+            if address and address ~= "" and not parse_gateway_ipv4(address) then
+                raise(option:name() .. " must be a unicast IPv4 host address for a /24 subnet")
+            end
+        end)
+    option_end()
+end
 
 option("gateway-ot-host")
     set_default("")
@@ -79,19 +122,27 @@ local stack = {
     firewall = prefix .. "Firewall",
     dns = dnsName and dnsName ~= "" and dnsName or (prefix .. "DNS"),
 }
+local framingEnabled = has_config("gateway-modbus-tcp")
+local proxyEnabled = has_config("gateway-modbus-tcp-proxy")
+local tcpIngressEnabled = framingEnabled or proxyEnabled
+local proxyPolicy = get_config("gateway-policy") or ""
 local credentials = get_config("gateway-tls-credentials") or ""
-local httpsEnabled = credentials ~= ""
+local httpsEnabled = credentials ~= "" and not tcpIngressEnabled
 local otHost = get_config("gateway-ot-host") or ""
 local liveOt = otHost ~= ""
 if liveOt then
     gatewayOtTcp = {host = otHost, unit = tonumber(get_config("gateway-ot-unit") or "1") or 0}
 end
-local sharedEthernet = httpsEnabled or liveOt or has_config("modbus-shared-ethernet")
+local otIPv4 = parse_gateway_ipv4(get_config("gateway-ot-ipv4") or "")
+local enterpriseIPv4 = parse_gateway_ipv4(get_config("gateway-enterprise-ipv4") or "")
+local sharedEthernet = tcpIngressEnabled or httpsEnabled or liveOt or has_config("modbus-shared-ethernet")
+    or otIPv4 ~= nil or enterpriseIPv4 ~= nil
 local enterpriseStack
 if sharedEthernet then
     stack = {
         trace = networkTrace,
         tcpip = "OTTCPIP",
+        static_ipv4 = otIPv4,
         netapi = "OTNetAPI",
         firewall = "OTFirewall",
         dns = "OTDNS",
@@ -101,6 +152,7 @@ if sharedEthernet then
     enterpriseStack = {
         trace = networkTrace,
         tcpip = "EnterpriseTCPIP",
+        static_ipv4 = enterpriseIPv4,
         netapi = "EnterpriseNetAPI",
         firewall = "EnterpriseFirewall",
         dns = "EnterpriseDNS",
@@ -141,6 +193,7 @@ compartment("cds_demo")
     add_deps("freestanding")
 
 firmware("modbus_cds_demo")
+    set_default(not tcpIngressEnabled)
     add_deps("cds_demo")
     if networkEnabled then
         add_deps("modbus_shim", "network_shim", stack.firewall, stack.dns, "atomic8", "debug")
@@ -209,3 +262,89 @@ firmware("modbus_cds_demo")
         end
         target:values_set("threads", threads, {expand = false})
     end)
+
+if tcpIngressEnabled then
+    compartment("modbus_tcp_ingress")
+        set_default(false)
+        add_files("src/cds/modbus_tcp_ingress.cc")
+        local ingressTrace = networkTrace or has_config("gateway-modbus-tcp-trace")
+        add_defines("MODBUS_TCP_INGRESS_TRACE=" .. tostring(ingressTrace))
+        if ingressTrace then
+            add_deps("debug")
+        end
+        add_includedirs(path.join(networkstackdir, "include"))
+        apply_network_stack_defines(enterpriseStack)
+        add_deps(enterpriseStack.netapi, enterpriseStack.tcpip, "freestanding")
+        if proxyEnabled then
+            add_defines("GATEWAY_MODBUS_TCP_PROXY")
+            add_includedirs("src/modbus", "third_party/github.com/stephane/libmodbus/src")
+            add_deps("modbus_parser", "string")
+        end
+    target_end()
+
+    firmware(proxyEnabled and "modbus_tcp_proxy_demo" or "modbus_tcp_framing_demo")
+        add_deps("modbus_tcp_ingress", "shared_ethernet",
+                 enterpriseStack.firewall, "atomic8", "debug")
+        if proxyEnabled then
+            add_deps("ot_network_start", stack.firewall)
+        end
+        on_load(function(target)
+            if proxyEnabled and (framingEnabled or not liveOt or proxyPolicy == "") then
+                raise("The TCP proxy requires gateway-ot-host and gateway-policy, with framing mode disabled")
+            end
+            local threads = {
+                {
+                    compartment = enterpriseStack.tcpip,
+                    entry_point = "ip_thread_entry",
+                    priority = 1,
+                    stack_size = 0x1600,
+                    trusted_stack_frames = 7,
+                },
+                {
+                    compartment = enterpriseStack.firewall,
+                    entry_point = "ethernet_run_driver",
+                    priority = 2,
+                    stack_size = 0x1000,
+                    trusted_stack_frames = 5,
+                },
+                {
+                    compartment = "shared_ethernet",
+                    entry_point = "shared_ethernet_run",
+                    priority = 2,
+                    stack_size = 0x1600,
+                    trusted_stack_frames = 6,
+                },
+                {
+                    compartment = "modbus_tcp_ingress",
+                    entry_point = "modbus_tcp_ingress_run",
+                    priority = 1,
+                    stack_size = 0x2800,
+                    trusted_stack_frames = 8,
+                },
+            }
+            if proxyEnabled then
+                table.insert(threads, {
+                    compartment = stack.tcpip,
+                    entry_point = "ip_thread_entry",
+                    priority = 1,
+                    stack_size = 0x1600,
+                    trusted_stack_frames = 7,
+                })
+                table.insert(threads, {
+                    compartment = stack.firewall,
+                    entry_point = "ethernet_run_driver",
+                    priority = 2,
+                    stack_size = 0x1000,
+                    trusted_stack_frames = 5,
+                })
+                table.insert(threads, {
+                    compartment = "ot_network_start",
+                    entry_point = "start_stack",
+                    priority = 1,
+                    stack_size = 0x1800,
+                    trusted_stack_frames = 8,
+                })
+            end
+            target:values_set("threads", threads, {expand = false})
+        end)
+end

@@ -14,4 +14,8 @@ compartment("modbus_shim")
                     "GATEWAY_OT_UNIT=" .. gatewayOtTcp.unit)
         add_cflags("-fno-builtin-fprintf", {force = true})
         add_deps("locks", "compartment_helpers")
+        if has_config("gateway-network-trace") then
+            add_defines("GATEWAY_MODBUS_TRACE")
+            add_deps("debug")
+        end
     end

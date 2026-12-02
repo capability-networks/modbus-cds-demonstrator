@@ -62,6 +62,9 @@ function add_network_stack(stack)
   compartment(stack.tcpip)
     apply_network_stack_defines(stack)
     configure_component_debug(stack.tcpip, "DEBUG_TCPIP")
+    if stack.static_ipv4 then
+      add_defines("CHERIOT_NET_STATIC_IPV4=" .. stack.static_ipv4)
+    end
     add_deps(stack.dns)
     configure_tcpip()
   target_end()

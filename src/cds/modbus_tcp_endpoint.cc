@@ -3,6 +3,10 @@
 #include "modbus_buffer.hh"
 #include "../modbus/modbus_shim.h"
 
+#ifdef GATEWAY_MODBUS_TRACE
+#	include <debug.hh>
+using ModbusTrace = ConditionalDebug<true, "OT Modbus">;
+#endif
 #include <errno.h>
 #include <locks.hh>
 #include <string.h>
@@ -15,11 +19,30 @@ namespace
 
 	// The current libmodbus shim owns one connection and one errno slot.
 	FlagLockPriorityInherited transactionLock;
+	// libmodbus uses one byte per bit. Reuse this workspace under the lock.
+	static_assert(ModbusReply::MaxReadBits >= ModbusOperation::MaxWriteCoils);
+	uint8_t bitScratch[ModbusReply::MaxReadBits];
 
 	int last_error()
 	{
 		int error = modbus_cheriot_last_error();
 		return error > 0 ? -error : -EIO;
+	}
+
+	int read_bits(modbus_t *ctx, const ModbusOperation &operation, ModbusReply &response)
+	{
+		const int count = operation.kind == ModbusOperationKind::ReadCoils
+		                  ? modbus_read_bits(ctx, operation.start, operation.quantity, bitScratch)
+		                  : modbus_read_input_bits(ctx, operation.start, operation.quantity, bitScratch);
+		if (count == operation.quantity)
+		{
+			auto *packed = response.packed_bits();
+			for (int i = 0; i < count; ++i)
+			{
+				packed[i / 8] |= (bitScratch[i] & 1) << (i % 8);
+			}
+		}
+		return count;
 	}
 
 	int transact(const ModbusOperation &operation, ModbusReply &response)
@@ -39,9 +62,27 @@ namespace
 		{
 			switch (operation.kind)
 			{
+				case ModbusOperationKind::ReadCoils:
+				case ModbusOperationKind::ReadDiscreteInputs:
+					rc = read_bits(ctx, operation, response);
+					break;
+				case ModbusOperationKind::ReadInputRegisters:
+					rc = modbus_read_input_registers(ctx, operation.start, operation.quantity,
+					                                 response.values);
+					break;
 				case ModbusOperationKind::ReadHoldingRegisters:
 					rc = modbus_read_registers(ctx, operation.start, operation.quantity,
 					                           response.values);
+					break;
+				case ModbusOperationKind::WriteSingleCoil:
+					rc = modbus_write_bit(ctx, operation.start, operation.values[0]);
+					break;
+				case ModbusOperationKind::WriteMultipleCoils:
+					for (size_t i = 0; i < operation.quantity; ++i)
+					{
+						bitScratch[i] = operation.coil_value(i);
+					}
+					rc = modbus_write_bits(ctx, operation.start, operation.quantity, bitScratch);
 					break;
 				case ModbusOperationKind::WriteSingleRegister:
 					rc = modbus_write_register(ctx, operation.start, operation.values[0]);
@@ -56,6 +97,10 @@ namespace
 		}
 
 		int result = rc < 0 ? last_error() : (rc == operation.quantity ? 0 : -EBADMSG);
+#ifdef GATEWAY_MODBUS_TRACE
+		ModbusTrace::log("Function {} at {} quantity {} returned {} (status {})",
+		                 operation.function, operation.start, operation.quantity, rc, result);
+#endif
 		modbus_free(ctx);
 		return result;
 	}
@@ -82,9 +127,23 @@ int modbus_ot_execute(const ModbusOperation *input, ModbusReply *reply)
 	response.function = operation.function;
 	response.start = operation.start;
 	response.quantity = operation.quantity;
-	if (operation.kind == ModbusOperationKind::WriteSingleRegister)
+	if (operation.kind == ModbusOperationKind::WriteSingleRegister ||
+	    operation.kind == ModbusOperationKind::WriteSingleCoil)
 	{
 		response.values[0] = operation.values[0];
+	}
+
+	if ((operation.kind == ModbusOperationKind::ReadCoils ||
+	     operation.kind == ModbusOperationKind::ReadDiscreteInputs) &&
+	    (operation.quantity == 0 || operation.quantity > ModbusReply::MaxReadBits))
+	{
+		return -EBADMSG;
+	}
+
+	if (operation.kind == ModbusOperationKind::WriteMultipleCoils &&
+	    (operation.quantity == 0 || operation.quantity > ModbusOperation::MaxWriteCoils))
+	{
+		return -EBADMSG;
 	}
 
 	LockGuard guard{transactionLock};

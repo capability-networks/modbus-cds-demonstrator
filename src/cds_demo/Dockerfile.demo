@@ -1,0 +1,6 @@
+FROM python:3.12-slim
+
+WORKDIR /demo
+COPY requirements-ot.txt .
+RUN python -m pip install --no-cache-dir -r requirements-ot.txt
+COPY simulated_ot_server.py modbus_web_client.py modbus_web_client.html ./

@@ -19,15 +19,60 @@ namespace
 		}
 
 		size_t valueCount = 0;
+		const auto validRead = [&](uint8_t function, uint16_t limit) {
+			return operation.function == function && operation.quantity != 0 &&
+			       operation.quantity <= limit;
+		};
 		switch (operation.kind)
 		{
-			case ModbusOperationKind::ReadHoldingRegisters:
-				if (operation.function != MODBUS_FC_READ_HOLDING_REGISTERS ||
-				    operation.quantity == 0 || operation.quantity > MODBUS_MAX_READ_REGISTERS)
+			case ModbusOperationKind::ReadCoils:
+				if (!validRead(MODBUS_FC_READ_COILS, MODBUS_MAX_READ_BITS))
 				{
 					return false;
 				}
 				break;
+			case ModbusOperationKind::ReadDiscreteInputs:
+				if (!validRead(MODBUS_FC_READ_DISCRETE_INPUTS, MODBUS_MAX_READ_BITS))
+				{
+					return false;
+				}
+				break;
+			case ModbusOperationKind::ReadHoldingRegisters:
+				if (!validRead(MODBUS_FC_READ_HOLDING_REGISTERS, MODBUS_MAX_READ_REGISTERS))
+				{
+					return false;
+				}
+				break;
+			case ModbusOperationKind::ReadInputRegisters:
+				if (!validRead(MODBUS_FC_READ_INPUT_REGISTERS, MODBUS_MAX_READ_REGISTERS))
+				{
+					return false;
+				}
+				break;
+			case ModbusOperationKind::WriteSingleCoil:
+				if (operation.function != MODBUS_FC_WRITE_SINGLE_COIL ||
+				    operation.quantity != 1 || operation.values[0] > 1)
+				{
+					return false;
+				}
+				valueCount = 1;
+				break;
+			case ModbusOperationKind::WriteMultipleCoils:
+			{
+				constexpr size_t WordBits = ModbusOperation::CoilWordBits;
+				if (operation.function != MODBUS_FC_WRITE_MULTIPLE_COILS ||
+				    operation.quantity == 0 || operation.quantity > ModbusOperation::MaxWriteCoils)
+				{
+					return false;
+				}
+				valueCount = (operation.quantity + WordBits - 1) / WordBits;
+				const auto usedBits = operation.quantity % WordBits;
+				if (usedBits != 0 && (operation.values[valueCount - 1] >> usedBits) != 0)
+				{
+					return false;
+				}
+				break;
+			}
 			case ModbusOperationKind::WriteSingleRegister:
 				if (operation.function != MODBUS_FC_WRITE_SINGLE_REGISTER ||
 				    operation.quantity != 1)
@@ -47,7 +92,12 @@ namespace
 				break;
 			case ModbusOperationKind::Unclassified:
 				if (operation.start != 0 || operation.quantity != 0 ||
+				    operation.function == MODBUS_FC_READ_COILS ||
+				    operation.function == MODBUS_FC_READ_DISCRETE_INPUTS ||
 				    operation.function == MODBUS_FC_READ_HOLDING_REGISTERS ||
+				    operation.function == MODBUS_FC_READ_INPUT_REGISTERS ||
+				    operation.function == MODBUS_FC_WRITE_SINGLE_COIL ||
+				    operation.function == MODBUS_FC_WRITE_MULTIPLE_COILS ||
 				    operation.function == MODBUS_FC_WRITE_SINGLE_REGISTER ||
 				    operation.function == MODBUS_FC_WRITE_MULTIPLE_REGISTERS)
 				{

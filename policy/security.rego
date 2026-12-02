@@ -9,7 +9,7 @@ default sail_allow := false
 
 sail_allow if {
 	data.rtos.valid
-	count(object.keys(input.compartments) & gateway_compartments) == 0
+	count(object.keys(input.compartments) & (gateway_compartments | {"modbus_tcp_ingress"})) == 0
 }
 
 allow if {
@@ -21,6 +21,7 @@ default simulated_allow := false
 
 simulated_allow if {
 	allow
+	ingress == "https_ingress"
 	endpoint == "simulated_ot"
 }
 
@@ -28,16 +29,89 @@ default external_allow := false
 
 external_allow if {
 	allow
+	ingress == "https_ingress"
 	endpoint == "modbus_shim"
 }
 
+default proxy_allow := false
+
+proxy_allow if {
+	allow
+	ingress == "modbus_tcp_ingress"
+	endpoint == "modbus_shim"
+}
+
+ingress := "modbus_tcp_ingress" if input.compartments.modbus_tcp_ingress
+else := "https_ingress"
+
 enterprise := {"EnterpriseTCPIP", "EnterpriseNetAPI", "EnterpriseFirewall", "EnterpriseDNS"}
 ot := {"OTTCPIP", "OTNetAPI", "OTFirewall", "OTDNS"}
-gateway_compartments := {"https_ingress", "modbus_parser", "policy_enforcement",
+gateway_compartments := {ingress, "modbus_parser", "policy_enforcement",
 	"policy_decision", "modbus_egress", "simulated_ot", "modbus_shim",
 	"network_shim", "shared_ethernet", "ot_network_start"} | enterprise | ot
 
 required_compartments := gateway_compartments - {"simulated_ot"}
+
+# The framing image terminates client connections and has no OT stack.
+default framing_allow := false
+
+framing_allow if {
+	data.rtos.valid
+	count(framing_violations) == 0
+}
+
+framing_compartments := enterprise | {"modbus_tcp_ingress", "shared_ethernet"}
+
+framing_violations contains sprintf("missing framing compartment: %s", [name]) if {
+	some name in framing_compartments
+	not input.compartments[name]
+}
+
+framing_violations contains sprintf("unexpected compartment in framing image: %s", [name]) if {
+	some name in (gateway_compartments | {"https_ingress"}) - framing_compartments
+	input.compartments[name]
+}
+
+framing_ingress_calls := {
+	["modbus_tcp_ingress", "EnterpriseNetAPI", "network_socket_listen_tcp"],
+	["modbus_tcp_ingress", "scheduler", "thread_sleep"],
+} | {["modbus_tcp_ingress", "EnterpriseTCPIP", name] |
+	some name in {"network_start", "network_socket_accept_tcp", "network_socket_close",
+		"network_socket_receive_preallocated", "network_socket_send"}}
+
+framing_violations contains sprintf("missing framing ingress call: %v", [edge]) if {
+	some edge in framing_ingress_calls - calls
+}
+
+framing_violations contains sprintf("unexpected framing ingress call: %v", [edge]) if {
+	some edge in calls - framing_ingress_calls
+	edge[0] == "modbus_tcp_ingress"
+}
+
+framing_violations contains sprintf("unexpected framing Ethernet call: %v", [edge]) if {
+	some edge in calls
+	[caller, callee, _] := edge
+	callee == "shared_ethernet"
+	not allowed_call(edge)
+	caller != "shared_ethernet"
+}
+
+framing_violations contains sprintf("Ethernet MMIO imported by %s", [owner]) if {
+	some [owner, entry] in imports
+	ethernet_mmio(entry)
+	owner != "shared_ethernet"
+}
+
+framing_violations contains "expected one Modbus TCP ingress thread" if {
+	count([thread | some thread in input.threads
+		thread.entry_point.compartment_name == "modbus_tcp_ingress"
+		thread.entry_point.function == "modbus_tcp_ingress_run()"]) != 1
+}
+
+violations contains "both gateway ingress compartments are present" if {
+	input.compartments.modbus_tcp_ingress
+	input.compartments.https_ingress
+}
 
 # The live build has no simulated endpoint. Both builds link the Modbus and
 # network shims, but only the live build may invoke them for a transaction.
@@ -77,7 +151,7 @@ resolved_call(entry) if {
 }
 
 required_calls := flow | {
-	["https_ingress", "EnterpriseNetAPI", "network_socket_listen_tcp"],
+	[ingress, "EnterpriseNetAPI", "network_socket_listen_tcp"],
 	["OTFirewall", "shared_ethernet", "SharedEthernet::port0_send"],
 	["OTFirewall", "shared_ethernet", "SharedEthernet::port0_receive"],
 	["EnterpriseFirewall", "shared_ethernet", "SharedEthernet::port1_send"],
@@ -91,7 +165,7 @@ ot_connection_calls := {
 else := set()
 
 flow := {
-	["https_ingress", "modbus_parser", "modbus_parse_and_execute"],
+	[ingress, "modbus_parser", "modbus_parse_and_execute"],
 	["modbus_parser", "policy_enforcement", "modbus_enforce_operation"],
 	["policy_enforcement", "policy_decision", "modbus_policy_decide"],
 	["policy_enforcement", "modbus_egress", "modbus_egress_execute"],
@@ -111,6 +185,11 @@ violations contains sprintf("unexpected gateway call: %v", [edge]) if {
 }
 
 allowed_call(edge) if edge in flow
+
+allowed_call(edge) if {
+	ingress == "modbus_tcp_ingress"
+	edge in framing_ingress_calls
+}
 
 allowed_call([caller, callee, _]) if {
 	caller in gateway_compartments
@@ -177,8 +256,11 @@ allowed_call([caller, "shared_ethernet", function]) if {
 allowed_call([caller, "shared_ethernet", "SharedEthernet::link_up"]) if ethernet_port[caller]
 
 # Prevent thread starts from bypassing the gateway call sequence.
+ingress_entry := "modbus_tcp_ingress_run()" if ingress == "modbus_tcp_ingress"
+else := "https_ingress_run()"
+
 thread_entries := {
-	"https_ingress": "https_ingress_run()",
+	ingress: ingress_entry,
 	"ot_network_start": "start_stack()",
 	"EnterpriseTCPIP": "ip_thread_entry()",
 	"OTTCPIP": "ip_thread_entry()",
@@ -295,6 +377,15 @@ valid_socket_authority("https_ingress", entry) if {
 	integer_from_hex_string(entry.contents, 6, 2) == 0
 }
 
+valid_socket_authority("modbus_tcp_ingress", entry) if {
+	entry.sealing_type.compartment == "EnterpriseNetAPI"
+	entry.sealing_type.key == "NetworkBindKey"
+	integer_from_hex_string(entry.contents, 0, 2) == 0
+	integer_from_hex_string(entry.contents, 2, 2) == 502
+	integer_from_hex_string(entry.contents, 4, 2) == 2
+	integer_from_hex_string(entry.contents, 6, 2) == 0
+}
+
 valid_socket_authority("modbus_shim", entry) if {
 	endpoint == "modbus_shim"
 	entry.sealing_type.compartment == "OTNetAPI"
@@ -314,7 +405,7 @@ violations contains sprintf("unexpected socket authority: %s/%s/%s",
 }
 
 violations contains sprintf("expected one socket authority for %s", [owner]) if {
-	some owner in {"https_ingress", endpoint} - {"simulated_ot"}
+	some owner in {ingress, endpoint} - {"simulated_ot"}
 	count([authority | some authority in socket_authorities
 		authority[0] == owner]) != 1
 }
