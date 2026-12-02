@@ -257,6 +257,43 @@ reset, run the smoke test from the Mac with the demo's PyModbus environment:
 python3 src/cds_demo/modbus_tcp_framing_smoke.py 192.168.1.248 --timeouts
 ```
 
+## Modbus TCP policy proxy demo
+
+The proxy accepts plain Modbus TCP on VLAN 200, port 502. Client unit **1**
+maps to the configured device on VLAN 100. The OT unit is selected by
+`--gateway-ot-unit` and defaults to 1. Each mapped PDU goes through the
+same parser, enforcement point and TOML policy as the HTTPS gateway.
+The reply uses the original client's transaction and unit IDs.
+
+Use the external PyModbus simulator and select the controlled-writes policy:
+
+```sh
+xmake config -c --sdk=/cheriot-tools/ --board=sonata \
+  --rc=/cheriot-tools/bin/rustc --gateway-modbus-tcp-proxy=y \
+  --gateway-enterprise-ipv4=192.168.1.248 --gateway-ot-ipv4=192.168.10.248 \
+  --gateway-ot-host=192.168.10.11 \
+  --gateway-policy=src/cds_demo/policies/controlled-writes.toml \
+  --builddir=build/modbus-tcp-proxy
+xmake build modbus_tcp_proxy_demo
+/cheriot-tools/bin/cheriot-audit --board build/modbus-tcp-proxy/board.json \
+  --firmware-report build/modbus-tcp-proxy/cheriot/cheriot/release/modbus_tcp_proxy_demo.json \
+  --module policy/security.rego --query data.my_policy.proxy_allow
+xmake run modbus_tcp_proxy_demo
+```
+
+The proxy reports unmapped units as `0x0a` (Gateway Path Unavailable)
+and policy denials as `0x02` (Illegal Data Address), including denials of
+write values. A malformed PDU reports `0x03`; a malformed TCP header closes
+the connection. The proxy leaves write retries to the client.
+
+With the updated simulator running and the proxy image flashed, run the
+following from the Mac using the same PyModbus environment as the simulator.
+The test writes to the simulator and restores its original setpoint.
+
+```sh
+python3 src/cds_demo/modbus_tcp_proxy_smoke.py 192.168.1.248
+```
+
 ## Repository layout
 
 - `src/cds/` contains the HTTPS ingress, Modbus parser, policy compartments, and OT egress.
