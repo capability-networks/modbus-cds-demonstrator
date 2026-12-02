@@ -228,6 +228,35 @@ registers 15–16 should return HTTP 403, and a write should return HTTP 403.
 Run the evaluator tests on a host Rust toolchain with
 `cargo test --locked --manifest-path src/cds/policy_table/Cargo.toml`.
 
+## Modbus TCP framing demo
+
+This Sonata image listens on VLAN 200, TCP port 502. It returns Modbus
+exception 1 (Illegal Function) for each complete frame and preserves the
+client's transaction and unit IDs. Only the client-side network stack is
+linked. The listener closes connections on invalid framing, after 10 seconds
+idle, or when a started frame takes more than 5 seconds to complete.
+
+Configure and build the separate image in the devcontainer:
+
+```sh
+xmake config -c --sdk=/cheriot-tools/ --board=sonata \
+  --gateway-modbus-tcp=y --gateway-enterprise-ipv4=192.168.1.248 \
+  --builddir=build/modbus-tcp-framing
+xmake build modbus_tcp_framing_demo
+/cheriot-tools/bin/cheriot-audit --board build/modbus-tcp-framing/board.json \
+  --firmware-report build/modbus-tcp-framing/cheriot/cheriot/release/modbus_tcp_framing_demo.json \
+  --module policy/security.rego --query data.my_policy.framing_allow
+xmake run modbus_tcp_framing_demo
+```
+
+The xmake run step produces a slot 1 UF2. Copy that image to the SONATA
+volume from the host if the devcontainer cannot access the volume. After
+reset, run the smoke test from the Mac with the demo's PyModbus environment:
+
+```sh
+python3 src/cds_demo/modbus_tcp_framing_smoke.py 192.168.1.248 --timeouts
+```
+
 ## Repository layout
 
 - `src/cds/` contains the HTTPS ingress, Modbus parser, policy compartments, and OT egress.
