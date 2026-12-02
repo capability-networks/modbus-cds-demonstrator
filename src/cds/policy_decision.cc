@@ -1,11 +1,16 @@
 #include "policy_decision.h"
 
 #ifdef GATEWAY_POLICY_TABLE
-extern "C" bool modbus_table_allow(uint8_t function, uint16_t start, uint16_t quantity);
+extern "C" bool modbus_table_allow(uint8_t function, uint16_t start,
+                                   uint16_t quantity, const uint16_t *values);
+
+static_assert(ModbusOperation::MaxWriteRegisters == 123);
+static_assert(ModbusOperation::CoilWordBits == 16);
 
 ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
 {
-	return modbus_table_allow(operation->function, operation->start, operation->quantity)
+	return modbus_table_allow(operation->function, operation->start,
+	                          operation->quantity, operation->values)
 	         ? ModbusPolicyDecision::Allow
 	         : ModbusPolicyDecision::Deny;
 }

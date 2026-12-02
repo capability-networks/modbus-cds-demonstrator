@@ -27,6 +27,8 @@ struct Rule {
     first_register: u16,
     last_register: u16,
     max_quantity: u16,
+    min_value: Option<u16>,
+    max_value: Option<u16>,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +38,8 @@ enum Operation {
     ReadDiscreteInputs,
     ReadHoldingRegisters,
     ReadInputRegisters,
+    WriteSingleCoil,
+    WriteMultipleCoils,
     WriteSingleRegister,
     WriteMultipleRegisters,
 }
@@ -47,8 +51,18 @@ impl Operation {
             Self::ReadDiscreteInputs => (2, 2000),
             Self::ReadHoldingRegisters => (3, 125),
             Self::ReadInputRegisters => (4, 125),
+            Self::WriteSingleCoil => (5, 1),
+            Self::WriteMultipleCoils => (15, 1968),
             Self::WriteSingleRegister => (6, 1),
             Self::WriteMultipleRegisters => (16, 123),
+        }
+    }
+
+    fn value_limit(&self) -> Option<u16> {
+        match self {
+            Self::WriteSingleCoil | Self::WriteMultipleCoils => Some(1),
+            Self::WriteSingleRegister | Self::WriteMultipleRegisters => Some(u16::MAX),
+            _ => None,
         }
     }
 }
@@ -81,9 +95,26 @@ fn compile(source: &str) -> Result<String, Box<dyn Error>> {
             )
             .into());
         }
+        let values = if rule.min_value.is_some() || rule.max_value.is_some() {
+            let max = rule.operation.value_limit().ok_or_else(|| {
+                format!("allow rule {} specifies value limits for a read", index + 1)
+            })?;
+            let lower = rule.min_value.unwrap_or(0);
+            let upper = rule.max_value.unwrap_or(max);
+            if lower > upper || upper > max {
+                return Err(format!(
+                    "allow rule {} has invalid value limits (expected 0..={max})",
+                    index + 1
+                )
+                .into());
+            }
+            Some((lower, upper))
+        } else {
+            None
+        };
         writeln!(
             generated,
-            "    Rule {{ function: {function}, first: {}, last: {}, max_quantity: {} }},",
+            "    Rule {{ function: {function}, first: {}, last: {}, max_quantity: {}, values: {values:?} }},",
             rule.first_register, rule.last_register, rule.max_quantity,
         )?;
     }
