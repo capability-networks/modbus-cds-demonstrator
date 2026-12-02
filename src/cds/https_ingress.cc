@@ -1,4 +1,5 @@
 #include "modbus_parser.h"
+#include "modbus_reply.hh"
 
 #include <NetAPI.h>
 #include <bearssl.h>
@@ -174,57 +175,6 @@ namespace
 		}
 	}
 
-	void write_u16(uint8_t *out, uint16_t value)
-	{
-		out[0] = value >> 8;
-		out[1] = value;
-	}
-
-	size_t encode_reply(const ModbusReply &reply, uint8_t *out)
-	{
-		out[0] = reply.function;
-		switch (reply.kind)
-		{
-			case ModbusOperationKind::ReadCoils:
-			case ModbusOperationKind::ReadDiscreteInputs:
-			{
-				if (reply.quantity == 0 || reply.quantity > ModbusReply::MaxReadBits)
-				{
-					return 0;
-				}
-				const size_t bytes = (reply.quantity + 7) / 8;
-				out[1] = bytes;
-				memcpy(out + 2, reply.packed_bits(), bytes);
-				return 2 + bytes;
-			}
-			case ModbusOperationKind::ReadHoldingRegisters:
-			case ModbusOperationKind::ReadInputRegisters:
-				if (reply.quantity == 0 || reply.quantity > ModbusReply::MaxReadRegisters)
-				{
-					return 0;
-				}
-				out[1] = 2 * reply.quantity;
-				for (size_t i = 0; i < reply.quantity; ++i)
-				{
-					write_u16(out + 2 + 2 * i, reply.values[i]);
-				}
-				return 2 + 2 * reply.quantity;
-			case ModbusOperationKind::WriteSingleCoil:
-				write_u16(out + 1, reply.start);
-				write_u16(out + 3, reply.values[0] == 0 ? 0 : 0xff00);
-				return 5;
-			case ModbusOperationKind::WriteMultipleCoils:
-			case ModbusOperationKind::WriteSingleRegister:
-			case ModbusOperationKind::WriteMultipleRegisters:
-				write_u16(out + 1, reply.start);
-				write_u16(out + 3, reply.kind == ModbusOperationKind::WriteSingleRegister
-				                     ? reply.values[0] : reply.quantity);
-				return 5;
-			default:
-				return 0;
-		}
-	}
-
 	const char *modbus_failure(int error)
 	{
 		switch (error)
@@ -333,7 +283,7 @@ namespace
 			return;
 		}
 
-		size_t length = encode_reply(reply, pdu);
+		size_t length = modbus_encode_reply(reply, pdu);
 		if (length == 0)
 		{
 #ifdef GATEWAY_MODBUS_TRACE
