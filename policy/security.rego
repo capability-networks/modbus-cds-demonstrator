@@ -9,7 +9,7 @@ default sail_allow := false
 
 sail_allow if {
 	data.rtos.valid
-	count(object.keys(input.compartments) & gateway_compartments) == 0
+	count(object.keys(input.compartments) & (gateway_compartments | {"modbus_tcp_ingress"})) == 0
 }
 
 allow if {
@@ -38,6 +38,66 @@ gateway_compartments := {"https_ingress", "modbus_parser", "policy_enforcement",
 	"network_shim", "shared_ethernet", "ot_network_start"} | enterprise | ot
 
 required_compartments := gateway_compartments - {"simulated_ot"}
+
+# The framing image terminates client connections and has no OT stack.
+default framing_allow := false
+
+framing_allow if {
+	data.rtos.valid
+	count(framing_violations) == 0
+}
+
+framing_compartments := enterprise | {"modbus_tcp_ingress", "shared_ethernet"}
+
+framing_violations contains sprintf("missing framing compartment: %s", [name]) if {
+	some name in framing_compartments
+	not input.compartments[name]
+}
+
+framing_violations contains sprintf("unexpected compartment in framing image: %s", [name]) if {
+	some name in gateway_compartments - framing_compartments
+	input.compartments[name]
+}
+
+framing_ingress_calls := {
+	["modbus_tcp_ingress", "EnterpriseNetAPI", "network_socket_listen_tcp"],
+	["modbus_tcp_ingress", "scheduler", "thread_sleep"],
+} | {["modbus_tcp_ingress", "EnterpriseTCPIP", name] |
+	some name in {"network_start", "network_socket_accept_tcp", "network_socket_close",
+		"network_socket_receive_preallocated", "network_socket_send"}}
+
+framing_violations contains sprintf("missing framing ingress call: %v", [edge]) if {
+	some edge in framing_ingress_calls - calls
+}
+
+framing_violations contains sprintf("unexpected framing ingress call: %v", [edge]) if {
+	some edge in calls - framing_ingress_calls
+	edge[0] == "modbus_tcp_ingress"
+}
+
+framing_violations contains sprintf("unexpected framing Ethernet call: %v", [edge]) if {
+	some edge in calls
+	[caller, callee, _] := edge
+	callee == "shared_ethernet"
+	not allowed_call(edge)
+	caller != "shared_ethernet"
+}
+
+framing_violations contains sprintf("Ethernet MMIO imported by %s", [owner]) if {
+	some [owner, entry] in imports
+	ethernet_mmio(entry)
+	owner != "shared_ethernet"
+}
+
+framing_violations contains "expected one Modbus TCP ingress thread" if {
+	count([thread | some thread in input.threads
+		thread.entry_point.compartment_name == "modbus_tcp_ingress"
+		thread.entry_point.function == "modbus_tcp_ingress_run()"]) != 1
+}
+
+violations contains "Modbus TCP ingress present in HTTPS firmware" if {
+	input.compartments.modbus_tcp_ingress
+}
 
 # The live build has no simulated endpoint. Both builds link the Modbus and
 # network shims, but only the live build may invoke them for a transaction.
