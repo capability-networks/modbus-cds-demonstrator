@@ -3,6 +3,10 @@
 #include <NetAPI.h>
 #include <bearssl.h>
 #include <cheri-builtins.h>
+#ifdef GATEWAY_MODBUS_TRACE
+#	include <debug.hh>
+using ModbusTrace = ConditionalDebug<true, "HTTPS ingress">;
+#endif
 #include <errno.h>
 #include <randombytes_wrapper.h>
 #include <stdio.h>
@@ -322,6 +326,9 @@ namespace
 		int result = modbus_parse_and_execute(input, contentLength, output);
 		if (result != 0)
 		{
+#ifdef GATEWAY_MODBUS_TRACE
+			ModbusTrace::log("Modbus request returned {}", result);
+#endif
 			respond(io, modbus_failure(result));
 			return;
 		}
@@ -329,6 +336,9 @@ namespace
 		size_t length = encode_reply(reply, pdu);
 		if (length == 0)
 		{
+#ifdef GATEWAY_MODBUS_TRACE
+			ModbusTrace::log("Could not encode Modbus reply for function {}", reply.function);
+#endif
 			respond(io, "502 Bad Gateway");
 			return;
 		}

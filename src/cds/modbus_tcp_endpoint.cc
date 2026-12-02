@@ -3,6 +3,10 @@
 #include "modbus_buffer.hh"
 #include "../modbus/modbus_shim.h"
 
+#ifdef GATEWAY_MODBUS_TRACE
+#	include <debug.hh>
+using ModbusTrace = ConditionalDebug<true, "OT Modbus">;
+#endif
 #include <errno.h>
 #include <locks.hh>
 #include <string.h>
@@ -93,6 +97,10 @@ namespace
 		}
 
 		int result = rc < 0 ? last_error() : (rc == operation.quantity ? 0 : -EBADMSG);
+#ifdef GATEWAY_MODBUS_TRACE
+		ModbusTrace::log("Function {} at {} quantity {} returned {} (status {})",
+		                 operation.function, operation.start, operation.quantity, rc, result);
+#endif
 		modbus_free(ctx);
 		return result;
 	}
