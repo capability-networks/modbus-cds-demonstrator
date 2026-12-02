@@ -126,7 +126,7 @@ namespace
 	                       const uint8_t *response, int length)
 	{
 		return length >= 8 && get_u16(request) == get_u16(response) &&
-		               get_u16(response + 2) == 0
+		               get_u16(response + 2) == 0 && request[6] == response[6]
 		         ? 0 : translate(-EMBBADDATA);
 	}
 
