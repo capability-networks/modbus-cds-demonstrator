@@ -56,24 +56,44 @@ status=$(printf '\003\000\000\000' |
 expect_status 'truncated read' "$status" 400
 printf 'PASS parser rejects a truncated read\n'
 
-if [ "${CDS_SMOKE_PROFILE:-}" = read-spaces ]; then
-    check_read() {
-        label=$1 pdu=$2 expected_status=$3
-        status=$(printf '%b' "$pdu" |
-            request --header 'Content-Type: application/octet-stream' \
-                --data-binary @- "$base_url/modbus")
-        expect_status "$label" "$status" "$expected_status"
-        if [ "$expected_status" = 200 ]; then
-            printf '%b' "$4" > "$work_dir/expected"
-            expect_body "$label"
-        fi
-        printf 'PASS %s\n' "$label"
-    }
+check_pdu() {
+    label=$1 pdu=$2 expected_status=$3
+    status=$(printf '%b' "$pdu" |
+        request --header 'Content-Type: application/octet-stream' \
+            --data-binary @- "$base_url/modbus")
+    expect_status "$label" "$status" "$expected_status"
+    if [ "$expected_status" = 200 ]; then
+        printf '%b' "$4" > "$work_dir/expected"
+        expect_body "$label"
+    fi
+    printf 'PASS %s\n' "$label"
+}
 
-    check_read 'coils 0 through 9' '\0001\0000\0000\0000\0012' 200 '\0001\0002\0125\0001'
-    check_read 'discrete inputs 12 through 15' '\0002\0000\0014\0000\0004' 200 '\0002\0001\0012'
-    check_read 'input registers 0 and 1' '\0004\0000\0000\0000\0002' 200 '\0004\0004\0040\0000\0040\0001'
-    check_read 'discrete input 0 denied' '\0002\0000\0000\0000\0001' 403
-    check_read 'input register range exceeds policy' '\0004\0000\0003\0000\0002' 403
-    check_read 'zero-length coil read' '\0001\0000\0000\0000\0000' 400
+if [ "${CDS_SMOKE_PROFILE:-}" = read-spaces ]; then
+    check_pdu 'coils 0 through 9' '\0001\0000\0000\0000\0012' 200 '\0001\0002\0125\0001'
+    check_pdu 'discrete inputs 12 through 15' '\0002\0000\0014\0000\0004' 200 '\0002\0001\0012'
+    check_pdu 'input registers 0 and 1' '\0004\0000\0000\0000\0002' 200 '\0004\0004\0040\0000\0040\0001'
+    check_pdu 'discrete input 0 denied' '\0002\0000\0000\0000\0001' 403
+    check_pdu 'input register range exceeds policy' '\0004\0000\0003\0000\0002' 403
+    check_pdu 'zero-length coil read' '\0001\0000\0000\0000\0000' 400
+fi
+
+if [ "${CDS_SMOKE_PROFILE:-}" = controlled-writes ]; then
+    check_pdu 'single register write allowed' '\0006\0000\0017\0020\0017' 200 '\0006\0000\0017\0020\0017'
+    check_pdu 'register value outside bounds denied' '\0006\0000\0017\0021\0000' 403
+    check_pdu 'single register unchanged' '\0003\0000\0017\0000\0001' 200 '\0003\0002\0020\0017'
+
+    check_pdu 'multiple registers write allowed' '\0020\0000\0014\0000\0002\0004\0020\0014\0020\0015' 200 '\0020\0000\0014\0000\0002'
+    check_pdu 'mixed register values denied' '\0020\0000\0014\0000\0002\0004\0020\0000\0021\0000' 403
+    check_pdu 'neither register changed' '\0003\0000\0014\0000\0002' 200 '\0003\0004\0020\0014\0020\0015'
+
+    check_pdu 'turning coil off allowed' '\0005\0000\0000\0000\0000' 200 '\0005\0000\0000\0000\0000'
+    check_pdu 'turning coil on denied' '\0005\0000\0000\0377\0000' 403
+    check_pdu 'single coil stays off' '\0001\0000\0000\0000\0001' 200 '\0001\0001\0000'
+    check_pdu 'invalid single coil encoding' '\0005\0000\0000\0000\0001' 400
+
+    check_pdu 'turning two coils on allowed' '\0017\0000\0010\0000\0002\0001\0003' 200 '\0017\0000\0010\0000\0002'
+    check_pdu 'mixed coil values denied' '\0017\0000\0010\0000\0002\0001\0002' 403
+    check_pdu 'both coils stay on' '\0001\0000\0010\0000\0002' 200 '\0001\0001\0003'
+    check_pdu 'nonzero coil padding rejected' '\0017\0000\0010\0000\0002\0001\0203' 400
 fi

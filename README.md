@@ -11,8 +11,9 @@ An enterprise client sends a Modbus protocol data unit (PDU) over HTTPS. The gat
 This is a lab demonstrator of a compartmentalised Modbus gateway on CHERIoT and
 Sonata One. In the tested setup, an enterprise client reads holding registers
 from a PyModbus server on the OT VLAN. With `--gateway-read-only=y`, the gateway
-rejects register writes with HTTP 403. The default demo policy allows supported
-writes. Run the demonstrator on an isolated lab network.
+rejects register writes with HTTP 403. The default demo policy allows
+holding-register writes. Coil writes require a TOML policy. Run the
+demonstrator on an isolated lab network.
 
 ## Architecture
 
@@ -194,8 +195,14 @@ A version 1 policy must declare `default = "deny"` and may contain up to 64
 Supported reads are `read_holding_registers`, `read_input_registers`,
 `read_coils`, and `read_discrete_inputs`. For bit reads, the address fields
 still use the names `first_register` and `last_register`. The write operations
-are `write_single_register` and `write_multiple_registers`. A write rule
-permits any register value within its specified address range.
+are `write_single_register`, `write_multiple_registers`, `write_single_coil`,
+and `write_multiple_coils`. Coil writes require a TOML policy.
+
+Write rules may set inclusive `min_value` and `max_value` limits. An
+omitted bound uses the operation's full range on that side (0–65535 for
+registers and 0–1 for coils). All values in a multi-write and the entire
+address range must match one rule before the request goes to OT. Limits
+on read rules are rejected during the build.
 
 To exercise the four address spaces, select
 `--gateway-policy=src/cds_demo/policies/read-spaces.toml` and run:
@@ -207,6 +214,12 @@ CDS_SMOKE_PROFILE=read-spaces sh src/cds_demo/smoke_test.sh \
 
 The profile permits coil address 0 and denies discrete input address 0.
 Both demo OT endpoints provide the same data for these checks.
+The [controlled-writes profile](src/cds_demo/policies/controlled-writes.toml)
+permits selected holding-register writes and limits coil 0 to off and coils
+8–9 to on. Select it with `--gateway-policy` and run the policy smoke test
+with `CDS_SMOKE_PROFILE=controlled-writes` against a simulator. This test
+writes to the simulator and checks by reading back after denied writes.
+Restart the simulator to restore its initial coil values.
 
 The Rust decision compartment checks the normalized operation without
 parsing TOML or allocating memory. One rule must cover the entire request.
