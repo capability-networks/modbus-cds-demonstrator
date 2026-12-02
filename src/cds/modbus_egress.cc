@@ -35,7 +35,8 @@ int modbus_egress_execute(const ModbusOperation *input, ModbusReply *reply)
 
 	if (response.kind != operation.kind || response.function != operation.function ||
 	    response.start != operation.start || response.quantity != operation.quantity ||
-	    (operation.kind == ModbusOperationKind::WriteSingleRegister &&
+	    ((operation.kind == ModbusOperationKind::WriteSingleRegister ||
+	      operation.kind == ModbusOperationKind::WriteSingleCoil) &&
 	     response.values[0] != operation.values[0]))
 	{
 		return -EBADMSG;

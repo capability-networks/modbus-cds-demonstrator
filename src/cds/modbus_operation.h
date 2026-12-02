@@ -11,6 +11,8 @@ enum class ModbusOperationKind : uint8_t
 	ReadInputRegisters,
 	ReadCoils,
 	ReadDiscreteInputs,
+	WriteSingleCoil,
+	WriteMultipleCoils,
 	WriteSingleRegister,
 	WriteMultipleRegisters,
 	Unclassified,
@@ -19,12 +21,20 @@ enum class ModbusOperationKind : uint8_t
 struct ModbusOperation
 {
 	static constexpr size_t MaxWriteRegisters = 123;
+	static constexpr size_t CoilWordBits = 16;
+	static constexpr size_t MaxWriteCoils = MaxWriteRegisters * CoilWordBits;
 
 	ModbusOperationKind kind;
 	uint8_t function;
 	uint16_t start;
 	uint16_t quantity;
+	// Multi-coil writes store the first coil in the low bit of the first word.
 	uint16_t values[MaxWriteRegisters];
+
+	bool coil_value(size_t index) const
+	{
+		return (values[index / CoilWordBits] >> (index % CoilWordBits)) & 1;
+	}
 };
 
 /// Pointer-free result. Reads return values; writes echo address and count.

@@ -17,9 +17,11 @@ ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
 	         : ModbusPolicyDecision::Deny;
 }
 #else
-ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *)
+ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
 {
-	// Demo policy. The PEP only calls this after a successful parse.
-	return ModbusPolicyDecision::Allow;
+	// New coil writes require an explicit TOML rule.
+	return operation->kind == ModbusOperationKind::WriteSingleCoil ||
+	         operation->kind == ModbusOperationKind::WriteMultipleCoils
+	         ? ModbusPolicyDecision::Deny : ModbusPolicyDecision::Allow;
 }
 #endif

@@ -13,6 +13,11 @@ namespace
 	  0x1000, 0x1001, 0x1002, 0x1003, 0x1004, 0x1005, 0x1006, 0x1007,
 	  0x1008, 0x1009, 0x100a, 0x100b, 0x100c, 0x100d, 0x100e, 0x100f,
 	};
+	bool coils[] = {
+	  true, false, true, false, true, false, true, false,
+	  true, false, true, false, true, false, true, false,
+	};
+	static_assert(sizeof(coils) / sizeof(coils[0]) == sizeof(registers) / sizeof(registers[0]));
 	FlagLockPriorityInherited registerLock;
 }
 
@@ -34,7 +39,9 @@ int modbus_ot_execute(const ModbusOperation *input, ModbusReply *reply)
 		case ModbusOperationKind::ReadInputRegisters:
 		case ModbusOperationKind::ReadHoldingRegisters:
 		case ModbusOperationKind::WriteMultipleRegisters:
+		case ModbusOperationKind::WriteMultipleCoils:
 			break;
+		case ModbusOperationKind::WriteSingleCoil:
 		case ModbusOperationKind::WriteSingleRegister:
 			if (operation.quantity != 1)
 			{
@@ -78,14 +85,24 @@ int modbus_ot_execute(const ModbusOperation *input, ModbusReply *reply)
 		case ModbusOperationKind::ReadCoils:
 		case ModbusOperationKind::ReadDiscreteInputs:
 		{
-			const unsigned parity = operation.kind == ModbusOperationKind::ReadCoils ? 1 : 0;
 			for (size_t i = 0; i < operation.quantity; ++i)
 			{
-				const auto value = (operation.start + i + parity) & 1;
+				const size_t address = operation.start + i;
+				const bool value = operation.kind == ModbusOperationKind::ReadCoils
+				                     ? coils[address] : (address & 1) != 0;
 				result.packed_bits()[i / 8] |= value << (i % 8);
 			}
 			break;
 		}
+		case ModbusOperationKind::WriteSingleCoil:
+			result.values[0] = operation.values[0];
+			[[fallthrough]];
+		case ModbusOperationKind::WriteMultipleCoils:
+			for (size_t i = 0; i < operation.quantity; ++i)
+			{
+				coils[operation.start + i] = operation.coil_value(i);
+			}
+			break;
 		case ModbusOperationKind::WriteSingleRegister:
 			result.values[0] = operation.values[0];
 			[[fallthrough]];

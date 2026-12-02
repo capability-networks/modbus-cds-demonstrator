@@ -205,6 +205,11 @@ namespace
 					write_u16(out + 2 + 2 * i, reply.values[i]);
 				}
 				return 2 + 2 * reply.quantity;
+			case ModbusOperationKind::WriteSingleCoil:
+				write_u16(out + 1, reply.start);
+				write_u16(out + 3, reply.values[0] == 0 ? 0 : 0xff00);
+				return 5;
+			case ModbusOperationKind::WriteMultipleCoils:
 			case ModbusOperationKind::WriteSingleRegister:
 			case ModbusOperationKind::WriteMultipleRegisters:
 				write_u16(out + 1, reply.start);
