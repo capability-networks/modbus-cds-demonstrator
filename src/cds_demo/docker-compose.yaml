@@ -1,0 +1,65 @@
+name: sonata-cds-demo
+
+x-demo-image: &demo-image
+  image: sonata-cds-demo:local
+  build:
+    context: .
+    dockerfile: Dockerfile.demo
+
+services:
+  ot:
+    <<: *demo-image
+    command: ["python", "simulated_ot_server.py", "--bind", "192.168.10.11"]
+    networks:
+      ot:
+        ipv4_address: 192.168.10.11
+    healthcheck:
+      test: ["CMD", "python", "-c", "from modbus_web_client import read_ot; read_ot('192.168.10.11', 502, 1, 0, 1)"]
+      interval: 3s
+      timeout: 4s
+      retries: 10
+
+  web:
+    <<: *demo-image
+    command: ["python", "modbus_web_client.py", "--cert", "/demo/sonata-cert.pem", "--web-bind", "0.0.0.0", "--web-port", "${CDS_WEB_PORT:-8080}"]
+    depends_on:
+      ot:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${CDS_CERT:-/tmp/sonata-demo-tls/cert.pem}
+        target: /demo/sonata-cert.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${CDS_WEB_PORT:-8080}:${CDS_WEB_PORT:-8080}"
+    networks:
+      browser:
+        gw_priority: 1
+      enterprise:
+        ipv4_address: 192.168.1.10
+      ot:
+        ipv4_address: 192.168.10.12
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:${CDS_WEB_PORT:-8080}/', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+networks:
+  browser:
+  enterprise:
+    driver: macvlan
+    driver_opts:
+      parent: ${CDS_INTERFACE:?Run start-demo.sh with the Sonata Ethernet interface}.200
+    ipam:
+      config:
+        - subnet: 192.168.1.0/24
+  ot:
+    driver: macvlan
+    driver_opts:
+      parent: ${CDS_INTERFACE:?Run start-demo.sh with the Sonata Ethernet interface}.100
+    ipam:
+      config:
+        - subnet: 192.168.10.0/24

@@ -139,6 +139,37 @@ credentials. If you set a different server unit with `--unit`, set
 you can run the same HTTPS smoke test before making any writes.
 Keep the Modbus TCP listener on the lab OT network.
 
+## Run the HTTPS demo with Docker Compose
+
+On a native Linux host with Docker Engine and current Docker Compose v2,
+connect a dedicated Ethernet interface to Sonata directly or through a switch
+port carrying tagged VLANs 100 and 200. The launcher uses Docker macvlan to
+create the tagged subinterfaces and starts the PyModbus simulator and web UI.
+Use a lab link with the demo addresses available.
+
+Flash Sonata with the HTTPS firmware once. Build it with the static address
+options above and `--gateway-ot-host=192.168.10.11`. Keep the
+`cert.pem` used for that build. For a controlled-write demonstration, also
+select `--gateway-policy=src/cds_demo/policies/controlled-writes.toml` as
+described below.
+
+From the repository root, replace `enp3s0` with the Linux interface connected
+to Sonata and run:
+
+```sh
+src/cds_demo/start-demo.sh up enp3s0 /tmp/sonata-demo-tls/cert.pem
+src/cds_demo/start-demo.sh check enp3s0
+```
+
+Open `http://127.0.0.1:8080` on the Linux host. The browser port is
+loopback-only. Set `CDS_WEB_PORT` if that port is already in use. The UI
+joins both lab VLANs so it can compare a request through Sonata with the
+same request sent directly to the simulator. The `check` command reads
+one holding register along both paths and compares the results.
+
+Stop the demo with `src/cds_demo/start-demo.sh down enp3s0`. Use the manual
+Sonata and PyModbus instructions above for a direct macOS setup.
+
 ## Use the Modbus web client
 
 Using the Python environment for the external OT simulator, start the local

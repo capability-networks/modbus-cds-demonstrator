@@ -182,6 +182,7 @@ def main():
     parser.add_argument("--ot-ip", type=IPv4Address, default="192.168.10.11")
     parser.add_argument("--ot-port", type=int, default=502)
     parser.add_argument("--unit", type=int, default=1)
+    parser.add_argument("--web-bind", type=IPv4Address, default="127.0.0.1")
     parser.add_argument("--web-port", type=int, default=8080)
     config = parser.parse_args()
     if not 1 <= config.unit <= 247:
@@ -196,7 +197,7 @@ def main():
 
     page = Path(__file__).with_name("modbus_web_client.html").read_bytes()
     handler = partial(WebClientHandler, execute=partial(operation, config, context), page=page)
-    with ThreadingHTTPServer(("127.0.0.1", config.web_port), handler) as server:
+    with ThreadingHTTPServer((str(config.web_bind), config.web_port), handler) as server:
         print(f"Open http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
