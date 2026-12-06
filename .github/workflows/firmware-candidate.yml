@@ -1,0 +1,108 @@
+name: Prepare Sonata proxy firmware candidate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-attest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    container:
+      image: ghcr.io/cheriot-platform/devcontainer@sha256:6091218dc6bb68ac7beacefdc69a0750d28cc83aeed207ceaa38f0bafaae8789
+      options: --user root
+    env:
+      XMAKE_ROOT: y
+      TOOLCHAIN_IMAGE: ghcr.io/cheriot-platform/devcontainer@sha256:6091218dc6bb68ac7beacefdc69a0750d28cc83aeed207ceaa38f0bafaae8789
+    steps:
+      - name: Require the main branch
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          persist-credentials: false
+      - name: Check candidate packaging rules
+        run: python3 src/cds_demo/prepare_release_candidate_test.py
+      - name: Install host compiler for the Rust policy build
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential
+      - name: Build credential-free Sonata proxy firmware
+        run: |
+          set -eu
+          xmake config --sdk=/cheriot-tools/ --board=sonata \
+            --gateway-modbus-tcp-proxy=y --rc=/cheriot-tools/bin/rustc \
+            --gateway-ot-host=192.0.2.10 \
+            --gateway-policy=src/cds_demo/policies/controlled-writes.toml
+          xmake build modbus_tcp_proxy_demo
+      - name: Audit firmware privilege separation
+        run: |
+          set -eu
+          result=$(/cheriot-tools/bin/cheriot-audit \
+            --board build/board.json \
+            --firmware-report build/cheriot/cheriot/release/modbus_tcp_proxy_demo.json \
+            --module policy/security.rego \
+            --query data.my_policy.proxy_allow)
+          test "$result" = true
+      - name: Prepare hashes and build information
+        run: |
+          set -eu
+          python3 src/cds_demo/prepare_release_candidate.py \
+            --build-dir build --output-dir release-candidate \
+            --source-sha "$GITHUB_SHA" --toolchain-image "$TOOLCHAIN_IMAGE"
+          cd release-candidate
+          sha256sum --check SHA256SUMS
+      - name: Attest firmware provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release-candidate/*
+      - name: Include attestation bundle
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$BUNDLE_PATH" release-candidate/provenance.json
+      - name: Store candidate for review
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sonata-proxy-candidate
+          path: release-candidate/
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    needs: build-and-attest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Download candidate
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: sonata-proxy-candidate
+          path: release-candidate
+      - name: Verify hashes and signed provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd release-candidate
+          gh attestation verify SHA256SUMS \
+            --bundle provenance.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/firmware-candidate.yml" \
+            --source-ref refs/heads/main \
+            --source-digest "$GITHUB_SHA"
+          sha256sum --check SHA256SUMS
+          python3 -c 'import json, os; assert json.load(open("BUILD-INFO.json"))["source_commit"] == os.environ["GITHUB_SHA"]'
+          gh attestation verify modbus_tcp_proxy_demo.slot1.uf2 \
+            --bundle provenance.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/firmware-candidate.yml" \
+            --source-ref refs/heads/main \
+            --source-digest "$GITHUB_SHA"

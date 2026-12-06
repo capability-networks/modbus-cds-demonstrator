@@ -61,6 +61,7 @@ credentials.h
 
 # Local build state and flash images, which may contain embedded credentials
 /build/
+/release-candidate/
 /.xmake/
 *.uf2
 

@@ -397,6 +397,49 @@ acknowledgements in register 14, and applies a write of `0x10fe` to register 15
 without sending its acknowledgement. The test checks the timeout and reads
 back the setpoint and counter to verify that the proxy sent exactly one write.
 
+## Firmware release preparation
+
+The manual [firmware candidate workflow](.github/workflows/firmware-candidate.yml)
+prepares the credential-free Sonata Modbus TCP proxy image from `main`. It
+builds and audits the image, packages the UF2 with its board report and selected
+policy, writes `SHA256SUMS` and `BUILD-INFO.json`, and creates a signed GitHub
+build provenance attestation. A separate job downloads the package and verifies
+the hashes, signing workflow, source commit, and source branch. The candidate is
+kept as a GitHub Actions artifact for seven days. This workflow does not create
+a tag, GitHub Release, or permanent firmware download.
+
+To inspect a candidate, run the workflow manually on `main`, then use its run
+ID to download the `sonata-proxy-candidate` artifact. Set `EXPECTED_COMMIT`
+to the full commit SHA shown by that run. From the downloaded directory, check
+the file hashes and the signed provenance of both the firmware and hash list:
+
+```sh
+gh run download RUN_ID --name sonata-proxy-candidate --dir release-candidate
+cd release-candidate
+: "${EXPECTED_COMMIT:?Set EXPECTED_COMMIT to the run commit SHA}"
+gh attestation verify SHA256SUMS \
+  --bundle provenance.json \
+  --repo capability-networks/modbus-cds-demostrator \
+  --signer-workflow capability-networks/modbus-cds-demostrator/.github/workflows/firmware-candidate.yml \
+  --source-ref refs/heads/main --source-digest "$EXPECTED_COMMIT"
+sha256sum --check SHA256SUMS
+gh attestation verify modbus_tcp_proxy_demo.slot1.uf2 \
+  --bundle provenance.json \
+  --repo capability-networks/modbus-cds-demostrator \
+  --signer-workflow capability-networks/modbus-cds-demostrator/.github/workflows/firmware-candidate.yml \
+  --source-ref refs/heads/main --source-digest "$EXPECTED_COMMIT"
+```
+
+Before an official release, review the selected policy and toolchain digest,
+pin the host compiler inputs currently fetched by `apt-get`, run the board
+smoke tests on the exact candidate image, and decide how a device will verify
+firmware before flashing or booting it. Provenance verifies where the
+downloaded image came from; it does not provide on-device secure boot.
+The HTTPS image must first stop embedding its TLS private key, using a device
+credential provisioning design. It must not be packaged or published while
+that key remains in firmware. Promotion should use the verified candidate
+bytes, with a separate reviewed publication step.
+
 ## Repository layout
 
 - `src/cds/` contains the HTTPS ingress, Modbus parser, policy compartments, and OT egress.
