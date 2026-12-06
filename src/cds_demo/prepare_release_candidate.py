@@ -26,6 +26,11 @@ def prepare(repo_root: Path, build_dir: Path, output_dir: Path, source_sha: str,
     if not re.fullmatch(r"ghcr\.io/cheriot-platform/devcontainer@sha256:[0-9a-f]{64}", image):
         raise ValueError("toolchain image must be pinned to its SHA-256 digest")
 
+    snapshot_file = repo_root / "src" / "cds_demo" / "host_compiler_snapshot.txt"
+    snapshot = snapshot_file.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", snapshot):
+        raise ValueError("host compiler snapshot must be a UTC timestamp")
+
     release_dir = build_dir / "cheriot" / "cheriot" / "release"
     sources = {
         f"{TARGET}.slot1.uf2": release_dir / f"{TARGET}.slot1.uf2",
@@ -46,6 +51,7 @@ def prepare(repo_root: Path, build_dir: Path, output_dir: Path, source_sha: str,
 
     metadata = {
         "board": "sonata",
+        "host_compiler_snapshot": snapshot,
         "policy": POLICY,
         "policy_sha256": sha256(output_dir / POLICY),
         "source_commit": source_sha,

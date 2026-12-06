@@ -11,6 +11,7 @@ from prepare_release_candidate import prepare, sha256
 
 SOURCE_SHA = "a" * 40
 IMAGE = "ghcr.io/cheriot-platform/devcontainer@sha256:" + "b" * 64
+SNAPSHOT = "20261130T000000Z"
 
 
 class CandidatePackageTests(unittest.TestCase):
@@ -27,6 +28,9 @@ class CandidatePackageTests(unittest.TestCase):
         policy_dir = self.root / "src" / "cds_demo" / "policies"
         policy_dir.mkdir(parents=True)
         (policy_dir / "controlled-writes.toml").write_text('default = "deny"\n')
+        (self.root / "src" / "cds_demo" / "host_compiler_snapshot.txt").write_text(
+            SNAPSHOT + "\n"
+        )
 
     def test_package_contains_only_proxy_inputs_and_verifiable_hashes(self) -> None:
         (self.build / "key.pem").write_text("private key")
@@ -47,6 +51,7 @@ class CandidatePackageTests(unittest.TestCase):
         )
         metadata = json.loads((output / "BUILD-INFO.json").read_text())
         self.assertEqual(metadata["source_commit"], SOURCE_SHA)
+        self.assertEqual(metadata["host_compiler_snapshot"], SNAPSHOT)
         self.assertEqual(metadata["policy_sha256"], sha256(output / "controlled-writes.toml"))
         subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=output, check=True, capture_output=True)
         (output / "modbus_tcp_proxy_demo.slot1.uf2").write_bytes(b"changed firmware")

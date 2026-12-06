@@ -30,9 +30,7 @@ jobs:
       - name: Check candidate packaging rules
         run: python3 src/cds_demo/prepare_release_candidate_test.py
       - name: Install host compiler for the Rust policy build
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends build-essential
+        run: sh src/cds_demo/install_pinned_host_compiler.sh
       - name: Build credential-free Sonata proxy firmware
         run: |
           set -eu

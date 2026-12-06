@@ -76,7 +76,7 @@ jobs:
       # Review toolchain changes before updating this digest.
       image: ghcr.io/cheriot-platform/devcontainer@sha256:6091218dc6bb68ac7beacefdc69a0750d28cc83aeed207ceaa38f0bafaae8789
       # TODO: Use a pinned CI image with a host linker and no passwordless sudo.
-      # Then run non-root and remove XMAKE_ROOT and the apt step below.
+      # Then run non-root and remove XMAKE_ROOT and the package install below.
       options: --user root
     env:
       XMAKE_ROOT: y
@@ -92,9 +92,7 @@ jobs:
 
       - name: Install host compiler for the Rust policy build
         if: matrix.variant == 'sonata-modbus-proxy'
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends build-essential
+        run: sh src/cds_demo/install_pinned_host_compiler.sh
 
       - name: Configure and build with xmake
         run: |
