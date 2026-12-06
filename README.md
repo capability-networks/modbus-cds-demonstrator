@@ -419,14 +419,14 @@ cd release-candidate
 : "${EXPECTED_COMMIT:?Set EXPECTED_COMMIT to the run commit SHA}"
 gh attestation verify SHA256SUMS \
   --bundle provenance.json \
-  --repo capability-networks/modbus-cds-demostrator \
-  --signer-workflow capability-networks/modbus-cds-demostrator/.github/workflows/firmware-candidate.yml \
+  --repo capability-networks/modbus-cds-demonstrator \
+  --signer-workflow capability-networks/modbus-cds-demonstrator/.github/workflows/firmware-candidate.yml \
   --source-ref refs/heads/main --source-digest "$EXPECTED_COMMIT"
 sha256sum --check SHA256SUMS
 gh attestation verify modbus_tcp_proxy_demo.slot1.uf2 \
   --bundle provenance.json \
-  --repo capability-networks/modbus-cds-demostrator \
-  --signer-workflow capability-networks/modbus-cds-demostrator/.github/workflows/firmware-candidate.yml \
+  --repo capability-networks/modbus-cds-demonstrator \
+  --signer-workflow capability-networks/modbus-cds-demonstrator/.github/workflows/firmware-candidate.yml \
   --source-ref refs/heads/main --source-digest "$EXPECTED_COMMIT"
 ```
 
