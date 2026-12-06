@@ -1,14 +1,16 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
-    printf 'Usage: %s ENTERPRISE_IPV4 CA_CERT [HTTPS_PORT]\n' "$0" >&2
+if [ "$#" -lt 4 ] || [ "$#" -gt 5 ]; then
+    printf 'Usage: %s ENTERPRISE_IPV4 SERVER_CERT CLIENT_CERT CLIENT_KEY [HTTPS_PORT]\n' "$0" >&2
     exit 2
 fi
 
 address=$1
 certificate=$2
-port=${3:-443}
+client_certificate=$3
+client_key=$4
+port=${5:-443}
 base_url="https://sonata.test:$port"
 work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' EXIT
@@ -17,6 +19,7 @@ trap 'exit 1' HUP INT TERM
 request() {
     curl --silent --show-error --http1.1 --noproxy '*' \
         --connect-timeout 5 --max-time 15 --cacert "$certificate" \
+        --cert "$client_certificate" --key "$client_key" \
         --resolve "sonata.test:$port:$address" \
         --output "$work_dir/response" --write-out '%{http_code}' "$@"
 }
@@ -35,6 +38,19 @@ expect_body() {
         exit 1
     fi
 }
+
+if status=$(curl --silent --http1.1 --noproxy '*' \
+    --connect-timeout 5 --max-time 15 --cacert "$certificate" \
+    --resolve "sonata.test:$port:$address" \
+    --output "$work_dir/response" --write-out '%{http_code}' "$base_url/healthz"); then
+    printf 'FAIL unauthenticated HTTPS client received HTTP %s\n' "$status" >&2
+    exit 1
+fi
+if [ "$status" != 000 ]; then
+    printf 'FAIL unauthenticated HTTPS client received HTTP %s\n' "$status" >&2
+    exit 1
+fi
+printf 'PASS unauthenticated HTTPS client rejected\n'
 
 status=$(request "$base_url/healthz")
 expect_status health "$status" 200

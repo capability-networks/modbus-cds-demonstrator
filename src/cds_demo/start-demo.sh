@@ -32,7 +32,9 @@ case $cert in
     /*) CDS_CERT=$cert ;;
     *) CDS_CERT=$PWD/$cert ;;
 esac
-export CDS_INTERFACE CDS_CERT
+CDS_CLIENT_CERT=${CDS_CLIENT_CERT:-$(dirname "$CDS_CERT")/client-cert.pem}
+CDS_CLIENT_KEY=${CDS_CLIENT_KEY:-$(dirname "$CDS_CERT")/client-key.pem}
+export CDS_INTERFACE CDS_CERT CDS_CLIENT_CERT CDS_CLIENT_KEY
 
 script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
 compose() {
@@ -43,6 +45,8 @@ docker compose version >/dev/null || fail "Docker Compose v2 is required."
 case $action in
     up)
         [ -f "$CDS_CERT" ] || fail "Certificate not found at $CDS_CERT. Use the cert.pem from the Sonata firmware build."
+        [ -f "$CDS_CLIENT_CERT" ] || fail "Client certificate not found at $CDS_CLIENT_CERT."
+        [ -f "$CDS_CLIENT_KEY" ] || fail "Client key not found at $CDS_CLIENT_KEY."
         compose up --build --wait --wait-timeout 60
         printf 'Open http://127.0.0.1:%s\n' "${CDS_WEB_PORT:-8080}"
         ;;
@@ -52,6 +56,7 @@ import ssl
 from modbus_web_client import read_gateway, read_ot
 
 context = ssl.create_default_context(cafile="/demo/sonata-cert.pem")
+context.load_cert_chain("/demo/client-cert.pem", "/demo/client-key.pem")
 direct = read_ot("192.168.10.11", 502, 1, 0, 1)
 via_gateway = read_gateway("192.168.1.248", context, 0, 1)
 if direct != via_gateway:

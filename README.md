@@ -52,12 +52,23 @@ xmake run
 ```
 
 The credential script expects a new output directory. It creates a self-signed
-certificate for `sonata.test` and a private credentials header. Keep the
-generated files out of version control. The HTTPS firmware embeds this private
-key, so treat its build outputs and flash images as sensitive. Do not publish
-firmware built with demo credentials, and use fresh credentials for each isolated
-demo. The root `.gitignore` excludes the normal build directories and UF2
-images; check `git status` before staging files.
+server certificate for `sonata.test`, a P-384 client certificate and key, and a
+private firmware credentials header. The HTTPS image pins the client public key
+and requires its TLS proof of possession before processing any HTTP request.
+Use the matching `client-cert.pem` and `client-key.pem` on the client. The pin
+enrols one client for this lab image; changing or revoking it requires a new
+firmware build. Certificate expiry is not checked by this key pinning scheme.
+Keep the generated files out of version control. The HTTPS firmware embeds the
+server private key, so treat its build outputs and flash images as sensitive.
+Do not publish firmware built with demo credentials, and use fresh credentials
+for each isolated demo. Keep `client-key.pem` private on the enterprise client.
+The root `.gitignore` excludes the normal build directories and UF2 images;
+check `git status` before staging files.
+
+This authentication applies to the HTTPS image. The separate Modbus TCP proxy
+image accepts unauthenticated Modbus TCP and must remain isolated to its lab
+network. The HTTPS image still uses TLS 1.2 and a P-256 server key; it does not
+provide post-quantum transport or authentication.
 
 Configure the Ethernet link to carry both demo VLANs as tagged traffic. With `--gateway-ot-host` omitted, the gateway uses an on-board simulation with 16 holding registers. To use a device or simulator on the OT VLAN, add `--gateway-ot-host=<host>` when configuring the build. The gateway connects on TCP port 502 and defaults to Modbus unit ID 1. Set `--gateway-ot-unit=<id>` to override it.
 
@@ -86,6 +97,8 @@ Set `ENTERPRISE_IP` to the board’s address on VLAN 200. First check HTTPS conn
 
 ```sh
 curl --http1.1 --cacert /tmp/sonata-demo-tls/cert.pem \
+  --cert /tmp/sonata-demo-tls/client-cert.pem \
+  --key /tmp/sonata-demo-tls/client-key.pem \
   --resolve "sonata.test:443:$ENTERPRISE_IP" \
   https://sonata.test/healthz
 ```
@@ -96,6 +109,8 @@ Then read two holding registers starting at address 0. The request body is a raw
 printf '\003\000\000\000\002' |
   curl --fail --silent --show-error --http1.1 \
     --cacert /tmp/sonata-demo-tls/cert.pem \
+    --cert /tmp/sonata-demo-tls/client-cert.pem \
+    --key /tmp/sonata-demo-tls/client-key.pem \
     --resolve "sonata.test:443:$ENTERPRISE_IP" \
     -H 'Content-Type: application/octet-stream' \
     --data-binary @- https://sonata.test/modbus |
@@ -124,6 +139,8 @@ ENTERPRISE_IP=192.168.1.248
 PUMP_URL=https://sonata.test/api/v1/pumps/pump-1/speed-setpoint
 pump_request() {
   curl --http1.1 -sS -i --cacert "$CERT" \
+    --cert /tmp/sonata-demo-tls/client-cert.pem \
+    --key /tmp/sonata-demo-tls/client-key.pem \
     --resolve "sonata.test:443:$ENTERPRISE_IP" "$@" "$PUMP_URL"
 }
 
@@ -139,10 +156,14 @@ With the on-board simulator in its initial state, run the following from the
 repository root. Set `ENTERPRISE_IP` to the board's IPv4 address on VLAN 200.
 
 ```sh
-sh src/cds_demo/smoke_test.sh "$ENTERPRISE_IP" /tmp/sonata-demo-tls/cert.pem
+sh src/cds_demo/smoke_test.sh "$ENTERPRISE_IP" \
+  /tmp/sonata-demo-tls/cert.pem \
+  /tmp/sonata-demo-tls/client-cert.pem /tmp/sonata-demo-tls/client-key.pem
 ```
 
-The test checks the HTTPS health response, reads holding registers 0 and 1,
+The test first checks that a client without the enrolled key cannot complete
+TLS authentication. It then checks the HTTPS health response, reads holding
+registers 0 and 1,
 expects HTTP 400 for a truncated read request, and confirms that the default
 policy denies a register write. It does not change register values.
 The policy decision can also be checked without Sonata using
@@ -214,7 +235,9 @@ web client with the certificate used to build Sonata's firmware.
 
 ```sh
 /tmp/sonata-ot-venv/bin/python src/cds_demo/modbus_web_client.py \
-  --cert /tmp/sonata-demo-tls/cert.pem
+  --cert /tmp/sonata-demo-tls/cert.pem \
+  --client-cert /tmp/sonata-demo-tls/client-cert.pem \
+  --client-key /tmp/sonata-demo-tls/client-key.pem
 ```
 
 Open `http://127.0.0.1:8080` and choose **Via Sonata HTTPS** or **Direct to OT
@@ -280,7 +303,8 @@ To exercise the four address spaces, select
 
 ```sh
 CDS_SMOKE_PROFILE=read-spaces sh src/cds_demo/smoke_test.sh \
-  "$ENTERPRISE_IP" /tmp/sonata-demo-tls/cert.pem
+  "$ENTERPRISE_IP" /tmp/sonata-demo-tls/cert.pem \
+  /tmp/sonata-demo-tls/client-cert.pem /tmp/sonata-demo-tls/client-key.pem
 ```
 
 The profile permits coil address 0 and denies discrete input address 0.

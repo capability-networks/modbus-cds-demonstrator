@@ -31,10 +31,20 @@ namespace
 	// One connection at a time. Keep crypto state and credentials in this compartment.
 	br_ssl_server_context server;
 	br_skey_decoder_context privateKey;
+	br_x509_knownkey_context clientKeyValidator;
 	alignas(64) unsigned char receiveBuffer[BR_SSL_BUFSIZE_INPUT];
 	alignas(64) unsigned char transmitBuffer[1024];
 	br_x509_certificate certificates[] = {
 		{const_cast<unsigned char *>(cdsTlsCertificate), sizeof(cdsTlsCertificate)}
+	};
+	br_ec_public_key clientPublicKey = {
+		BR_EC_secp384r1,
+		const_cast<unsigned char *>(cdsClientPublicKey),
+		sizeof(cdsClientPublicKey)
+	};
+	br_x500_name clientCertificateName = {
+		const_cast<unsigned char *>(cdsClientCertificateName),
+		sizeof(cdsClientCertificateName)
 	};
 
 	struct Transport
@@ -430,6 +440,13 @@ namespace
 	{
 		// ECDHE_ECDSA with AES-128-GCM and TLS 1.2.
 		br_ssl_server_init_minf2g(&server, certificates, 1, key);
+		// Authenticate the one enrolled demo client by proof of possession of
+		// its pinned P-384 key. The certificate is only a TLS key carrier.
+		br_x509_knownkey_init_ec(&clientKeyValidator, &clientPublicKey, BR_KEYTYPE_SIGN);
+		br_ssl_engine_set_x509(&server.eng, &clientKeyValidator.vtable);
+		br_ssl_engine_set_default_ecdsa(&server.eng);
+		br_ssl_engine_set_hash(&server.eng, br_sha384_ID, &br_sha384_vtable);
+		br_ssl_server_set_trust_anchor_names(&server, &clientCertificateName, 1);
 		// Keep a separate transmit buffer so an oversized request can be
 		// rejected even when unread plaintext remains in the receive record.
 		br_ssl_engine_set_buffers_bidi(&server.eng, receiveBuffer, sizeof(receiveBuffer),
