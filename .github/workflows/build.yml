@@ -19,6 +19,15 @@ jobs:
       - name: Check default gateway policy
         run: python3 src/cds_demo/policy_default_host_test.py
 
+  policy-evaluator:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Test Rust policy evaluator
+        run: cargo test --locked --manifest-path src/cds/policy_table/Cargo.toml
+
   build:
     runs-on: ubuntu-24.04
     strategy:
