@@ -18,6 +18,8 @@ jobs:
           persist-credentials: false
       - name: Check default gateway policy
         run: python3 src/cds_demo/policy_default_host_test.py
+      - name: Check firmware candidate packaging
+        run: python3 src/cds_demo/prepare_release_candidate_test.py
 
   policy-evaluator:
     runs-on: ubuntu-24.04
