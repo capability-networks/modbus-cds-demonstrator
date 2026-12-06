@@ -11,6 +11,7 @@
 #include <cheri.hh>
 #include <debug.hh>
 #include <errno.h>
+#include <platform-time.h>
 #include <thread.h>
 
 namespace
@@ -19,6 +20,8 @@ namespace
 	constexpr size_t HeaderSize = 7;
 	constexpr Ticks IdleBudget = 10 * TICK_RATE_HZ;
 	constexpr Ticks FrameBudget = 5 * TICK_RATE_HZ;
+	constexpr uint64_t SessionBudget = uint64_t{30} * CPU_TIMER_HZ;
+	constexpr size_t MaxFramesPerSession = 32;
 	constexpr uint8_t IllegalFunction = 1;
 
 	using Debug = ConditionalDebug<MODBUS_TCP_INGRESS_TRACE, "Modbus TCP ingress">;
@@ -27,14 +30,31 @@ namespace
 	// while the network stack finishes releasing the previous socket.
 	DECLARE_AND_DEFINE_BIND_CAPABILITY(modbusListener, false, ModbusPort, 2);
 
-	bool receive_exact(Socket socket, Timeout &timeout, uint8_t *buffer, size_t length)
+	bool receive_exact(Socket socket, Timeout &timeout, uint64_t sessionDeadline,
+	                   uint8_t *buffer, size_t length)
 	{
 		while (length != 0)
 		{
+			const uint64_t now = platform_monotonic_time_read();
+			if (now >= sessionDeadline)
+			{
+				return false;
+			}
+			const auto remaining = static_cast<Ticks>(
+			  (sessionDeadline - now) / TIMERCYCLES_PER_TICK);
+			if (timeout.remaining > remaining)
+			{
+				timeout.remaining = remaining;
+			}
+			if (!timeout.may_block())
+			{
+				return false;
+			}
 			auto *output = cheri_permissions_and(
 			  cheri_bounds_set(buffer, length), CHERI_PERM_STORE);
 			const int read = network_socket_receive_preallocated(&timeout, socket, output, length);
-			if (read <= 0 || static_cast<size_t>(read) > length)
+			if (read <= 0 || static_cast<size_t>(read) > length ||
+			    platform_monotonic_time_read() >= sessionDeadline)
 			{
 				Debug::log("Receive of {} bytes returned {}", length, read);
 				return false;
@@ -127,17 +147,17 @@ namespace
 	}
 #endif
 
-	bool serve_frame(Socket socket)
+	bool serve_frame(Socket socket, uint64_t sessionDeadline)
 	{
 		uint8_t frame[HeaderSize + ModbusMaxPduLength];
 		Timeout idle{IdleBudget};
-		if (!receive_exact(socket, idle, frame, 1))
+		if (!receive_exact(socket, idle, sessionDeadline, frame, 1))
 		{
 			return false;
 		}
 
 		Timeout deadline{FrameBudget};
-		if (!receive_exact(socket, deadline, frame + 1, HeaderSize - 1))
+		if (!receive_exact(socket, deadline, sessionDeadline, frame + 1, HeaderSize - 1))
 		{
 			return false;
 		}
@@ -149,7 +169,8 @@ namespace
 			Debug::log("Rejected header with protocol {} length {}", protocol, length);
 			return false;
 		}
-		if (!receive_exact(socket, deadline, frame + HeaderSize, length - 1))
+		if (!receive_exact(socket, deadline, sessionDeadline,
+		                   frame + HeaderSize, length - 1))
 		{
 			return false;
 		}
@@ -161,6 +182,7 @@ namespace
 		}
 
 		// Preserve the client's transaction and unit IDs.
+		// Finish a received request even if the session expires during OT I/O.
 #ifdef GATEWAY_MODBUS_TCP_PROXY
 		const size_t replyLength = proxy_reply(frame[6], frame + HeaderSize, length - 1);
 #else
@@ -209,8 +231,15 @@ void __cheri_compartment("modbus_tcp_ingress") modbus_tcp_ingress_run()
 					break;
 				}
 				Debug::log("Accepted client from port {}", port);
-				while (serve_frame(socket))
+				// A busy client must eventually yield the listener to a pending one.
+				const uint64_t sessionDeadline =
+				  platform_monotonic_time_read() + SessionBudget;
+				for (size_t frames = 0; frames < MaxFramesPerSession; ++frames)
 				{
+					if (!serve_frame(socket, sessionDeadline))
+					{
+						break;
+					}
 				}
 				Debug::log("Closing client from port {}", port);
 				close_socket(socket);

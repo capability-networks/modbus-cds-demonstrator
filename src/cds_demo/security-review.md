@@ -34,16 +34,20 @@ its VLAN handling are part of the trusted path.
    authentication or a trusted upstream access control before placing the
    gateway on a network with untrusted enterprise clients.
 
-3. **Medium, open: one Modbus TCP client can monopolize the proxy.**
-   `modbus_tcp_ingress_run()` accepts one client and calls `serve_frame()` in
-   a loop until that connection closes. There is an idle deadline per frame,
-   but no connection lifetime or request limit. To reproduce on the isolated
-   lab proxy, keep one client connected and send a valid read frame more often
-   than the 10-second idle deadline, then try a read from a second client. The
-   second request waits while the first client owns the serving loop. This
-   follows from the source control flow and has not been timed on Sonata.
-   Bound each session's lifetime or frames served if multiple clients must
-   share the proxy fairly.
+3. **Medium, mitigated in source: one Modbus TCP client could monopolize the
+   proxy.** Previously, `modbus_tcp_ingress_run()` served one connection until
+   it closed. A client sending valid frames more often than the 10-second idle
+   deadline could prevent the next client from being served indefinitely. The
+   ingress now closes a session after 32 frames or 30 seconds, whichever comes
+   first. The session deadline also limits waits while receiving a frame.
+   A request fully received before the deadline is completed and replied to,
+   so an in-flight OT write is not intentionally left without its reply.
+   Reproduce the old issue on the isolated lab proxy by keeping one client
+   active while a second sends a read. After the fix, run the framing smoke
+   test with `--sessions` to check that the second client receives its reply
+   after both the frame and time limits. Hardware validation is pending.
+   Repeated reconnections can still compete for the listener; this change
+   bounds the hold time of one connection.
 
 ## Validation
 

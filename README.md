@@ -299,7 +299,9 @@ This Sonata image listens on VLAN 200, TCP port 502. It returns Modbus
 exception 1 (Illegal Function) for each complete frame and preserves the
 client's transaction and unit IDs. Only the client-side network stack is
 linked. The listener closes connections on invalid framing, after 10 seconds
-idle, or when a started frame takes more than 5 seconds to complete.
+idle, when a started frame takes more than 5 seconds to complete, after 32
+frames, or after a 30-second session deadline. A complete request received
+before the deadline finishes and gets its reply before the connection closes.
 
 Configure and build the separate image in the devcontainer:
 
@@ -319,7 +321,7 @@ volume from the host if the devcontainer cannot access the volume. After
 reset, run the smoke test from the Mac with the demo's PyModbus environment:
 
 ```sh
-python3 src/cds_demo/modbus_tcp_framing_smoke.py 192.168.1.248 --timeouts
+python3 src/cds_demo/modbus_tcp_framing_smoke.py 192.168.1.248 --timeouts --sessions
 ```
 
 ## Modbus TCP policy proxy demo
@@ -352,6 +354,8 @@ write values. A malformed PDU reports `0x03`. A malformed TCP header closes
 the connection. Recognised OT Modbus exceptions pass through. An OT timeout
 returns `0x0b`, and other downstream failures return `0x04`. The proxy leaves
 write retries to the client.
+The proxy also closes each client connection after 32 frames or 30 seconds,
+then accepts the next client. Clients that need more requests must reconnect.
 
 With the updated simulator running and the proxy image flashed, run the
 following from the Mac using the same PyModbus environment as the simulator.

@@ -58,3 +58,7 @@ dkms.conf
 key.pem
 cert.pem
 credentials.h
+
+# Python smoke-test bytecode
+__pycache__/
+*.pyc
