@@ -51,7 +51,13 @@ xmake
 xmake run
 ```
 
-The credential script expects a new output directory. It creates a self-signed certificate for `sonata.test` and a private credentials header. Keep the generated files out of version control.
+The credential script expects a new output directory. It creates a self-signed
+certificate for `sonata.test` and a private credentials header. Keep the
+generated files out of version control. The HTTPS firmware embeds this private
+key, so treat its build outputs and flash images as sensitive. Do not publish
+firmware built with demo credentials, and use fresh credentials for each isolated
+demo. The root `.gitignore` excludes the normal build directories and UF2
+images; check `git status` before staging files.
 
 Configure the Ethernet link to carry both demo VLANs as tagged traffic. With `--gateway-ot-host` omitted, the gateway uses an on-board simulation with 16 holding registers. To use a device or simulator on the OT VLAN, add `--gateway-ot-host=<host>` when configuring the build. The gateway connects on TCP port 502 and defaults to Modbus unit ID 1. Set `--gateway-ot-unit=<id>` to override it.
 
