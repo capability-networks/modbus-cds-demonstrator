@@ -3,7 +3,7 @@ local libmodbus = path.join(os.projectdir(), "third_party/github.com/stephane/li
 option("gateway-read-only")
     set_default(false)
     set_showmenu(true)
-    set_description("Allow holding-register reads and deny writes in the demo policy")
+    set_description("Explicitly select the default read-only policy (holding-register reads only)")
 option_end()
 
 option("gateway-policy")
