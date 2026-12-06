@@ -1,0 +1,20 @@
+[package]
+name = "modbus-policy-table-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+
+[[bin]]
+name = "policy_evaluator"
+path = "fuzz_targets/policy_evaluator.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
