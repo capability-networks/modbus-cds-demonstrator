@@ -454,9 +454,9 @@ gh attestation verify modbus_tcp_proxy_demo.slot1.uf2 \
   --source-ref refs/heads/main --source-digest "$EXPECTED_COMMIT"
 ```
 
-Before an official release, review the selected policy and toolchain digest,
-pin the host compiler inputs currently fetched by `apt-get`, run the board
-smoke tests on the exact candidate image, and decide how a device will verify
+Before an official release, review the selected policy, toolchain digest, and
+pinned Ubuntu snapshot used for the host compiler, run the board smoke tests
+on the exact candidate image, and decide how a device will verify
 firmware before flashing or booting it. Provenance verifies where the
 downloaded image came from; it does not provide on-device secure boot.
 The HTTPS image must first stop embedding its TLS private key, using a device
