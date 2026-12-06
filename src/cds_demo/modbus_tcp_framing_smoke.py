@@ -10,6 +10,7 @@ from pymodbus.client import ModbusTcpClient
 
 HEADER = struct.Struct(">HHHB")
 READ = struct.pack(">BHH", 3, 0, 1)
+MAX_FRAMES_PER_SESSION = 32
 
 
 def frame(transaction, unit=1, protocol=0, length=None):
@@ -45,11 +46,43 @@ def expect_close(sock):
         pass
 
 
+def check_session_limit(connect):
+    with connect() as first:
+        first.sendall(frame(0x2000))
+        expect_exception(first, 0x2000, 1)
+        with connect() as second:
+            second.sendall(frame(0x3000))
+            for index in range(1, MAX_FRAMES_PER_SESSION):
+                transaction = 0x2000 + index
+                first.sendall(frame(transaction))
+                expect_exception(first, transaction, 1)
+            expect_close(first)
+            expect_exception(second, 0x3000, 1)
+    print("PASS a waiting client is served after the frame limit closes the first session")
+
+    with connect(8) as first:
+        first.sendall(frame(0x4100))
+        expect_exception(first, 0x4100, 1)
+        with connect(8) as second:
+            second.sendall(frame(0x4000))
+            started = time.monotonic()
+            for index in range(1, 15):
+                transaction = 0x4100 + index
+                first.sendall(frame(transaction))
+                expect_exception(first, transaction, 1)
+                time.sleep(2)
+            expect_exception(second, 0x4000, 1)
+            elapsed = time.monotonic() - started
+            require(27 <= elapsed <= 36, f"session deadline took {elapsed:.1f} seconds")
+    print("PASS a waiting client is served after the session deadline")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="Sonata IPv4 address on VLAN 200")
     parser.add_argument("--port", type=int, default=502)
     parser.add_argument("--timeouts", action="store_true", help="also test both deadlines")
+    parser.add_argument("--sessions", action="store_true", help="also test both session limits (takes 30 seconds)")
     args = parser.parse_args()
 
     def connect(timeout=3):
@@ -88,6 +121,9 @@ def main():
         with connect(13) as sock:
             expect_close(sock)
         print("PASS incomplete-frame and idle deadlines")
+
+    if args.sessions:
+        check_session_limit(connect)
 
     with connect() as sock:
         sock.sendall(frame(9))

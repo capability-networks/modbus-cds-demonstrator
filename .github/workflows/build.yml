@@ -6,9 +6,21 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
+  default-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Check default gateway policy
+        run: python3 src/cds_demo/policy_default_host_test.py
+
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         include:
@@ -28,7 +40,10 @@ jobs:
             target: modbus_tcp_proxy_demo
             audit: proxy_allow
     container:
-      image: ghcr.io/cheriot-platform/devcontainer:latest
+      # Review toolchain changes before updating this digest.
+      image: ghcr.io/cheriot-platform/devcontainer@sha256:6091218dc6bb68ac7beacefdc69a0750d28cc83aeed207ceaa38f0bafaae8789
+      # TODO: Use a pinned CI image with a host linker and no passwordless sudo.
+      # Then run non-root and remove XMAKE_ROOT and the apt step below.
       options: --user root
     env:
       XMAKE_ROOT: y
@@ -37,10 +52,10 @@ jobs:
       AUDIT_RULE: ${{ matrix.audit }}
 
     steps:
-      - name: Checkout repository with submodules
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          submodules: true
+          persist-credentials: false
 
       - name: Install host compiler for the Rust policy build
         if: matrix.variant == 'sonata-modbus-proxy'

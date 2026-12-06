@@ -69,6 +69,10 @@ check_pdu() {
     printf 'PASS %s\n' "$label"
 }
 
+if [ -z "${CDS_SMOKE_PROFILE:-}" ]; then
+    check_pdu 'default policy denies register write' '\0006\0000\0017\0020\0040' 403
+fi
+
 if [ "${CDS_SMOKE_PROFILE:-}" = read-spaces ]; then
     check_pdu 'coils 0 through 9' '\0001\0000\0000\0000\0012' 200 '\0001\0002\0125\0001'
     check_pdu 'discrete inputs 12 through 15' '\0002\0000\0014\0000\0004' 200 '\0002\0001\0012'

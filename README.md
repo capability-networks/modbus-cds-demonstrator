@@ -10,9 +10,9 @@ An enterprise client sends a Modbus protocol data unit (PDU) over HTTPS. The gat
 
 This is a lab demonstrator of a compartmentalised Modbus gateway on CHERIoT and
 Sonata One. In the tested setup, an enterprise client reads holding registers
-from a PyModbus server on the OT VLAN. With `--gateway-read-only=y`, the gateway
-rejects register writes with HTTP 403. The default demo policy allows
-holding-register writes. Coil writes require a TOML policy. Run the
+from a PyModbus server on the OT VLAN. The default gateway policy permits
+holding-register reads and rejects writes with HTTP 403. To demonstrate
+controlled writes, select a TOML policy with explicit write rules. Run the
 demonstrator on an isolated lab network.
 
 ## Architecture
@@ -35,7 +35,7 @@ Enterprise client ── HTTPS ──> Ingress
                                        OT device
 ```
 
-The parser validates the request format and extracts the operation. Policy enforcement receives the parsed operation and calls the policy decision compartment before invoking the OT endpoint. The current demo policy allows every successfully parsed operation, including supported writes.
+The parser validates the request format and extracts the operation. Policy enforcement receives the parsed operation and calls the policy decision compartment before invoking the OT endpoint. The default policy permits holding-register reads only. A selected TOML policy can grant specific writes.
 
 On Sonata, the enterprise and OT network stacks run in separate compartments. They share one physical Ethernet controller through a VLAN-aware driver. The driver is part of the trusted path for both networks. The demo uses tagged VLAN **200** for enterprise traffic and tagged VLAN **100** for OT traffic.
 
@@ -51,7 +51,13 @@ xmake
 xmake run
 ```
 
-The credential script expects a new output directory. It creates a self-signed certificate for `sonata.test` and a private credentials header. Keep the generated files out of version control.
+The credential script expects a new output directory. It creates a self-signed
+certificate for `sonata.test` and a private credentials header. Keep the
+generated files out of version control. The HTTPS firmware embeds this private
+key, so treat its build outputs and flash images as sensitive. Do not publish
+firmware built with demo credentials, and use fresh credentials for each isolated
+demo. The root `.gitignore` excludes the normal build directories and UF2
+images; check `git status` before staging files.
 
 Configure the Ethernet link to carry both demo VLANs as tagged traffic. With `--gateway-ot-host` omitted, the gateway uses an on-board simulation with 16 holding registers. To use a device or simulator on the OT VLAN, add `--gateway-ot-host=<host>` when configuring the build. The gateway connects on TCP port 502 and defaults to Modbus unit ID 1. Set `--gateway-ot-unit=<id>` to override it.
 
@@ -136,9 +142,11 @@ repository root. Set `ENTERPRISE_IP` to the board's IPv4 address on VLAN 200.
 sh src/cds_demo/smoke_test.sh "$ENTERPRISE_IP" /tmp/sonata-demo-tls/cert.pem
 ```
 
-The test checks the HTTPS health response, verifies the read of holding
-registers 0 and 1, and expects HTTP 400 for a truncated read request. It only
-sends reads and does not change register values.
+The test checks the HTTPS health response, reads holding registers 0 and 1,
+expects HTTP 400 for a truncated read request, and confirms that the default
+policy denies a register write. It does not change register values.
+The policy decision can also be checked without Sonata using
+`python3 src/cds_demo/policy_default_host_test.py` from the repository root.
 
 ## Run an external OT simulator
 
@@ -220,10 +228,10 @@ uses different settings. Run the client without `sudo`.
 
 ### Demonstrate a gateway policy denial
 
-Add `--gateway-read-only=y` when configuring the Sonata build. This policy
-allows holding-register reads and denies writes. Keep the external OT simulator
-running, select **Via Sonata HTTPS**, and try writing to a register in the
-simulator's range (0–15). The client will report **Blocked by the gateway
+The default Sonata build allows holding-register reads and denies writes.
+`--gateway-read-only=y` explicitly selects the same behavior. Keep the external
+OT simulator running, select **Via Sonata HTTPS**, and try writing to a register
+in the simulator's range (0–15). The client will report **Blocked by the gateway
 policy (HTTP 403)**. The same write via **Direct to OT device** succeeds
 against the simulator. Use a direct read to check the value and restore it
 afterward if you want to repeat the smoke test.
@@ -247,7 +255,7 @@ The host build validates the TOML and compiles it into a static Rust rule
 table, recording the source path and SHA-256 in Cargo's build output. Edit
 the policy and rebuild and flash the image to change the policy on the board.
 Omit the option on a clean configuration or pass `--gateway-policy=` to
-return to the existing C++ policy modes.
+return to the default read-only C++ policy.
 
 The example [read-only policy](src/cds_demo/policies/read-only.toml) permits
 holding-register reads within registers 0–15. The
@@ -297,7 +305,9 @@ This Sonata image listens on VLAN 200, TCP port 502. It returns Modbus
 exception 1 (Illegal Function) for each complete frame and preserves the
 client's transaction and unit IDs. Only the client-side network stack is
 linked. The listener closes connections on invalid framing, after 10 seconds
-idle, or when a started frame takes more than 5 seconds to complete.
+idle, when a started frame takes more than 5 seconds to complete, after 32
+frames, or after a 30-second session deadline. A complete request received
+before the deadline finishes and gets its reply before the connection closes.
 
 Configure and build the separate image in the devcontainer:
 
@@ -317,7 +327,7 @@ volume from the host if the devcontainer cannot access the volume. After
 reset, run the smoke test from the Mac with the demo's PyModbus environment:
 
 ```sh
-python3 src/cds_demo/modbus_tcp_framing_smoke.py 192.168.1.248 --timeouts
+python3 src/cds_demo/modbus_tcp_framing_smoke.py 192.168.1.248 --timeouts --sessions
 ```
 
 ## Modbus TCP policy proxy demo
@@ -350,6 +360,8 @@ write values. A malformed PDU reports `0x03`. A malformed TCP header closes
 the connection. Recognised OT Modbus exceptions pass through. An OT timeout
 returns `0x0b`, and other downstream failures return `0x04`. The proxy leaves
 write retries to the client.
+The proxy also closes each client connection after 32 frames or 30 seconds,
+then accepts the next client. Clients that need more requests must reconnect.
 
 With the updated simulator running and the proxy image flashed, run the
 following from the Mac using the same PyModbus environment as the simulator.

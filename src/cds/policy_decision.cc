@@ -14,19 +14,11 @@ ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
 	         ? ModbusPolicyDecision::Allow
 	         : ModbusPolicyDecision::Deny;
 }
-#elif defined(GATEWAY_READ_ONLY)
+#else
 ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
 {
 	return operation->kind == ModbusOperationKind::ReadHoldingRegisters
 	         ? ModbusPolicyDecision::Allow
 	         : ModbusPolicyDecision::Deny;
-}
-#else
-ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
-{
-	// New coil writes require an explicit TOML rule.
-	return operation->kind == ModbusOperationKind::WriteSingleCoil ||
-	         operation->kind == ModbusOperationKind::WriteMultipleCoils
-	         ? ModbusPolicyDecision::Deny : ModbusPolicyDecision::Allow;
 }
 #endif
