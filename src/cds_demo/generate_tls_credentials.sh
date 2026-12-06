@@ -21,7 +21,16 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
     -addext 'subjectAltName=DNS:sonata.test' \
     -keyout "$output_dir/key.pem" -out "$output_dir/cert.pem"
 
-python3 "$script_dir/../cds/tls_credentials.py" \
-    "$output_dir/cert.pem" "$output_dir/key.pem" "$output_dir/credentials.h"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 \
+    -sha384 -nodes -days 30 \
+    -subj '/CN=sonata-demo-client' \
+    -addext 'keyUsage=critical,digitalSignature' \
+    -addext 'extendedKeyUsage=clientAuth' \
+    -keyout "$output_dir/client-key.pem" -out "$output_dir/client-cert.pem"
 
-printf 'Created cert.pem, key.pem, and credentials.h in %s\n' "$output_dir"
+python3 "$script_dir/../cds/tls_credentials.py" \
+    "$output_dir/cert.pem" "$output_dir/key.pem" \
+    "$output_dir/client-cert.pem" "$output_dir/client-key.pem" \
+    "$output_dir/credentials.h"
+
+printf 'Created server and client certificates, keys, and credentials.h in %s\n' "$output_dir"

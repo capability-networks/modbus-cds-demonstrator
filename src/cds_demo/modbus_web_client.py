@@ -218,6 +218,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gateway-ip", type=IPv4Address, default="192.168.1.248")
     parser.add_argument("--cert", type=Path, required=True, help="Sonata's TLS certificate")
+    parser.add_argument("--client-cert", type=Path, required=True, help="Enrolled client certificate")
+    parser.add_argument("--client-key", type=Path, required=True, help="Enrolled client private key")
     parser.add_argument("--ot-ip", type=IPv4Address, default="192.168.10.11")
     parser.add_argument("--ot-port", type=int, default=502)
     parser.add_argument("--unit", type=int, default=1)
@@ -231,6 +233,7 @@ def main():
     try:
         context = ssl.create_default_context(cafile=str(config.cert))
         context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(str(config.client_cert), str(config.client_key))
     except OSError as exc:
         parser.error(str(exc))
 

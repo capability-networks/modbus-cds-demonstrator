@@ -21,7 +21,7 @@ services:
 
   web:
     <<: *demo-image
-    command: ["python", "modbus_web_client.py", "--cert", "/demo/sonata-cert.pem", "--web-bind", "0.0.0.0", "--web-port", "${CDS_WEB_PORT:-8080}"]
+    command: ["python", "modbus_web_client.py", "--cert", "/demo/sonata-cert.pem", "--client-cert", "/demo/client-cert.pem", "--client-key", "/demo/client-key.pem", "--web-bind", "0.0.0.0", "--web-port", "${CDS_WEB_PORT:-8080}"]
     depends_on:
       ot:
         condition: service_healthy
@@ -29,6 +29,18 @@ services:
       - type: bind
         source: ${CDS_CERT:-/tmp/sonata-demo-tls/cert.pem}
         target: /demo/sonata-cert.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CDS_CLIENT_CERT:-/tmp/sonata-demo-tls/client-cert.pem}
+        target: /demo/client-cert.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CDS_CLIENT_KEY:-/tmp/sonata-demo-tls/client-key.pem}
+        target: /demo/client-key.pem
         read_only: true
         bind:
           create_host_path: false

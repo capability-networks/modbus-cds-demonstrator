@@ -20,19 +20,20 @@ its VLAN handling are part of the trusted path.
    permit a write. The default Sonata smoke test now checks for HTTP 403 on a
    function 6 request.
 
-2. **Medium, open: HTTPS clients are not authenticated.**
-   `src/cds/https_ingress.cc` sets up server-side TLS and handles `POST /modbus`
-   and the setpoint resource without checking a client identity. The test
-   certificate authenticates the gateway to the client; it does not identify
-   the client. Any client able to reach the enterprise VLAN can read within
-   the selected policy and, when an explicit write policy is installed, perform
-   its permitted writes. To reproduce on an isolated Sonata lab network,
-   configure `controlled-writes.toml`, then run the README's `curl` request
-   to write an allowed setpoint using only the server CA certificate. The
-   request needs no client certificate or token. This was verified from the
-   ingress code; a board run was not available for this review. Add client
-   authentication or a trusted upstream access control before placing the
-   gateway on a network with untrusted enterprise clients.
+2. **Medium, fixed in source: HTTPS clients were not authenticated.**
+   Previously, `src/cds/https_ingress.cc` accepted `POST /modbus` and setpoint
+   requests from any client that could reach the enterprise VLAN. The gateway
+   now requires TLS proof of possession of one pinned P-384 client public key
+   before parsing HTTP. The demo credential script creates the matching client
+   certificate and private key, and the board smoke test checks that a client
+   with no certificate cannot complete the handshake. A host BearSSL handshake
+   check accepted the enrolled client and rejected absent and different keys;
+   board validation is still pending. The pin has no certificate expiry check,
+   supports only one client, and must be rotated by rebuilding the image. This
+   change covers only the HTTPS image: the separate Modbus TCP proxy remains
+   unauthenticated and must be kept on its isolated lab network. The HTTPS
+   server still uses P-256 ECDSA/ECDHE in TLS 1.2, so the path is not yet
+   post-quantum protected.
 
 3. **Medium, mitigated in source: one Modbus TCP client could monopolize the
    proxy.** Previously, `modbus_tcp_ingress_run()` served one connection until
@@ -56,5 +57,9 @@ its VLAN handling are part of the trusted path.
 - `cargo test --locked --manifest-path src/cds/policy_table/Cargo.toml`: five
   policy evaluator tests passed.
 - `sh -n src/cds_demo/smoke_test.sh` and `git diff --check` passed.
-- The xmake command, Sonata board and VLAN lab were unavailable here, so the
-  firmware build, privilege audit and board smoke tests remain unverified.
+- The HTTPS image with the pinned P-384 client key built successfully in the
+  repository's pinned CHERIoT devcontainer. The `simulated_allow` privilege
+  audit returned `true`.
+- A loopback BearSSL server using the firmware's TLS setup rejected missing
+  and different client keys and accepted the enrolled key. The Sonata board
+  and VLAN lab were unavailable, so the board smoke test remains unverified.
