@@ -299,6 +299,25 @@ registers 15–16 should return HTTP 403, and a write should return HTTP 403.
 Run the evaluator tests on a host Rust toolchain with
 `cargo test --locked --manifest-path src/cds/policy_table/Cargo.toml`.
 
+To fuzz the evaluator on an x86-64 Linux or supported macOS host, install a
+nightly Rust toolchain, a C++ compiler, and `cargo-fuzz`. From the repository
+root, run:
+
+```sh
+rustup toolchain install nightly-2026-09-01 --profile minimal
+cargo install cargo-fuzz --version 0.13.2 --locked
+cd src/cds/policy_table
+cargo +nightly-2026-09-01 fuzz run policy_evaluator -- -max_total_time=300 -max_len=512
+```
+
+The target checks decisions for all supported Modbus functions against an
+independent interval and value calculation. It also checks rule order, an
+unrelated rule, and the empty-policy denial. CI runs it for 30 seconds on each
+push and pull request. A failing input is saved under
+`src/cds/policy_table/fuzz/artifacts/` and uploaded from CI; replay it with
+`cargo +nightly-2026-09-01 fuzz run policy_evaluator fuzz/artifacts/policy_evaluator/<file>`
+from `src/cds/policy_table`.
+
 ## Modbus TCP framing demo
 
 This Sonata image listens on VLAN 200, TCP port 502. It returns Modbus

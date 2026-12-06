@@ -28,6 +28,28 @@ jobs:
       - name: Test Rust policy evaluator
         run: cargo test --locked --manifest-path src/cds/policy_table/Cargo.toml
 
+  policy-fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install pinned nightly toolchain
+        run: rustup toolchain install nightly-2026-09-01 --profile minimal
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
+      - name: Fuzz Rust policy evaluator for 30 seconds
+        working-directory: src/cds/policy_table
+        run: cargo +nightly-2026-09-01 fuzz run policy_evaluator -- -max_total_time=30 -timeout=2 -max_len=512
+      - name: Upload failing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: policy-evaluator-fuzz-artifacts
+          path: src/cds/policy_table/fuzz/artifacts/
+          if-no-files-found: ignore
+
   build:
     runs-on: ubuntu-24.04
     strategy:
