@@ -160,6 +160,31 @@ if sharedEthernet then
         ethernet_dependency = "shared_ethernet",
     }
 end
+local statusLeds = get_config("board") == "sonata"
+if statusLeds then
+    compartment("gateway_status")
+        set_default(false)
+        add_files("src/cds_demo/gateway_status.cc")
+    target_end()
+    if sharedEthernet then
+        for _, instance in ipairs({stack, enterpriseStack}) do
+            instance.ipv4_status_include = path.absolute("src/cds_demo")
+            instance.ipv4_status_callback = instance == stack and "ot_ipv4_status" or "enterprise_ipv4_status"
+        end
+    end
+end
+
+local function add_status_thread(threads)
+    if statusLeds then
+        table.insert(threads, {
+            compartment = "gateway_status",
+            entry_point = "gateway_status_run",
+            priority = 1,
+            stack_size = 0x400,
+            trusted_stack_frames = 2,
+        })
+    end
+end
 networkStack = stack
 
 local networkEnabled = sharedEthernet or has_config("modbus-network")
@@ -204,6 +229,7 @@ compartment("cds_demo")
 firmware("modbus_cds_demo")
     set_default(not tcpIngressEnabled)
     add_deps("cds_demo")
+    if statusLeds then add_deps("gateway_status") end
     if networkEnabled then
         add_deps("modbus_shim", "network_shim", stack.firewall, stack.dns, "atomic8", "debug")
         set_policy("build.warning", true)
@@ -278,6 +304,7 @@ firmware("modbus_cds_demo")
                 })
             end
         end
+        add_status_thread(threads)
         target:values_set("threads", threads, {expand = false})
     end)
 
@@ -301,6 +328,7 @@ if tcpIngressEnabled then
     target_end()
 
     firmware(proxyEnabled and "modbus_tcp_proxy_demo" or "modbus_tcp_framing_demo")
+        if statusLeds then add_deps("gateway_status") end
         add_deps("modbus_tcp_ingress", "shared_ethernet",
                  enterpriseStack.firewall, "atomic8", "debug")
         if proxyEnabled then
@@ -370,6 +398,7 @@ if tcpIngressEnabled then
                     trusted_stack_frames = 8,
                 })
             end
+            add_status_thread(threads)
             target:values_set("threads", threads, {expand = false})
         end)
 end

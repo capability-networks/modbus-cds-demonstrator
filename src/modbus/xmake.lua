@@ -7,6 +7,10 @@ compartment("modbus_shim")
     add_defines("MODBUS_CHERIOT")
     add_deps("network_shim", "freestanding", "string", "stdio", "time")
     if gatewayOtTcp then
+        if get_config("board") == "sonata" then
+            add_defines("GATEWAY_OT_REPLY_LED")
+            add_deps("gateway_status")
+        end
         add_files(path.join(os.projectdir(), "src/cds/modbus_tcp_endpoint.cc"))
         apply_network_stack_defines(networkStack)
         add_defines('MODBUS_OT_ENDPOINT_COMPARTMENT="modbus_shim"',

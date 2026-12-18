@@ -70,6 +70,12 @@ stacked company name on the board's LCD and prints a matching ASCII mark on
 the UART console. The logo artwork is in
 [`src/cds_demo/assets/capability-networks-logo-stacked-words.svg`](src/cds_demo/assets/capability-networks-logo-stacked-words.svg).
 
+On Sonata, user LED 0 pulses once per second. Green LEDs 1 and 4 stay on while
+the enterprise and OT stacks respectively report IPv4 up. User LED 3 pulses
+for about 200 ms after a successful external Modbus read or write reply.
+Repeated replies extend the pulse. The RGB LEDs show read and write policy
+decisions independently.
+
 This authentication applies to the HTTPS image. The separate Modbus TCP proxy
 image accepts unauthenticated Modbus TCP and must remain isolated to its lab
 network. The HTTPS image still uses TLS 1.2 and a P-256 server key; it does not

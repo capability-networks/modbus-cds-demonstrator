@@ -186,6 +186,13 @@ violations contains sprintf("unexpected gateway call: %v", [edge]) if {
 
 allowed_call(edge) if edge in flow
 
+allowed_call(edge) if edge in {
+    ["EnterpriseTCPIP", "gateway_status", "enterprise_ipv4_status"],
+    ["OTTCPIP", "gateway_status", "ot_ipv4_status"],
+}
+
+allowed_call(["modbus_shim", "gateway_status", "ot_reply_received"]) if endpoint == "modbus_shim"
+
 allowed_call(edge) if {
 	ingress == "modbus_tcp_ingress"
 	edge in framing_ingress_calls

@@ -1,5 +1,8 @@
 #include "modbus_ot_endpoint.h"
 
+#ifdef GATEWAY_OT_REPLY_LED
+#    include "../cds_demo/gateway_status.hh"
+#endif
 #include "modbus_buffer.hh"
 #include "../modbus/modbus_shim.h"
 
@@ -157,5 +160,8 @@ int modbus_ot_execute(const ModbusOperation *input, ModbusReply *reply)
         return -EINVAL;
     }
     memcpy(reply, &response, sizeof(response));
+#ifdef GATEWAY_OT_REPLY_LED
+    ot_reply_received();
+#endif
     return 0;
 }

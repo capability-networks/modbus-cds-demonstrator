@@ -66,6 +66,11 @@ function add_network_stack(stack)
       add_defines("CHERIOT_NET_STATIC_IPV4=" .. stack.static_ipv4)
     end
     add_deps(stack.dns)
+    if stack.ipv4_status_callback then
+      add_includedirs(stack.ipv4_status_include)
+      add_defines("GATEWAY_IPV4_STATUS=" .. stack.ipv4_status_callback)
+      add_deps("gateway_status")
+    end
     configure_tcpip()
   target_end()
 
