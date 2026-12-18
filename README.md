@@ -328,14 +328,20 @@ web client with the certificate used to build Sonata's firmware.
   --client-key /tmp/sonata-demo-tls/client-key.pem
 ```
 
-Open `http://127.0.0.1:8080` and choose **Via Sonata HTTPS** or **Direct to OT
-device**. The default **Pump speed setpoint** mode uses the Sonata JSON API
-over HTTPS and accesses the same setpoint directly over Modbus TCP in OT
-mode. Select **Holding registers** to read a range or write an individual
-register using the raw Modbus interface. By default the client uses
-`192.168.1.248:443` for Sonata and `192.168.10.11:502`, unit 1, for the OT
-device. Use `--gateway-ip`, `--ot-ip`, `--ot-port`, or `--unit` if your lab
-uses different settings. Run the client without `sudo`.
+Open `http://127.0.0.1:8080`, choose a demo, then select **Via Sonata HTTPS**
+or **Direct to OT device**. **Pump setpoint** reads or writes the pump speed
+setpoint. **Edge AI occupancy** reads the camera-derived detection state and
+confidence threshold, or writes a new threshold from 0.0% to 100.0% (the
+device stores this as 0–1000 in tenths of a percent). **Raw registers** reads
+a holding-register range or writes one register. The gateway remains the
+authority for requests sent through Sonata; direct OT mode is useful for
+comparison and bypasses gateway policy.
+
+By default the client uses `192.168.1.248:443` for Sonata and
+`192.168.10.11:502`, unit 1, for the OT device. For the Raspberry Pi occupancy
+demo, set `--ot-ip 192.168.10.12`. Use `--gateway-ip`, `--ot-ip`, `--ot-port`,
+or `--unit` if your lab uses different settings. Run the client without
+`sudo`.
 
 ### Demonstrate a gateway policy denial
 

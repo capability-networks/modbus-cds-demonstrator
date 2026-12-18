@@ -18,6 +18,9 @@ from pymodbus.exceptions import ModbusException
 
 PUMP_SETPOINT_PATH = "/api/v1/pumps/pump-1/speed-setpoint"
 PUMP_SETPOINT_REGISTER = 15
+OCCUPANCY_REGISTER = 0
+CONFIDENCE_THRESHOLD_REGISTER = 1
+MAX_CONFIDENCE_THRESHOLD = 1000
 
 
 class ReadError(Exception):
@@ -120,16 +123,15 @@ def operation(config, context, request):
     if not isinstance(request, dict):
         raise ValueError("Expected a JSON object.")
     route = request.get("route")
-    resource = request.get("resource", "registers")
-    if resource not in ("pump", "registers"):
-        raise ValueError("Select a resource.")
-    pump = resource == "pump"
-    start = PUMP_SETPOINT_REGISTER if pump else request.get("start")
+    demo = request.get("demo")
+    if demo is None:
+        # Keep compatibility with clients that still send the former field.
+        demo = "pump" if request.get("resource") == "pump" else "raw"
+    if demo not in ("occupancy", "pump", "raw"):
+        raise ValueError("Select a demo.")
     action = request.get("action", "read")
     if route not in ("gateway", "ot"):
         raise ValueError("Select a connection.")
-    if type(start) is not int or not 0 <= start <= 65535:
-        raise ValueError("Use a register address between 0 and 65535.")
     if route == "gateway":
         target = (str(config.gateway_ip), context)
         read, write = read_gateway, write_gateway
@@ -138,6 +140,42 @@ def operation(config, context, request):
         target = (str(config.ot_ip), config.ot_port, config.unit)
         read, write = read_ot, write_ot
         endpoint = f"Modbus TCP · {config.ot_ip}:{config.ot_port} · unit {config.unit}"
+
+    if demo == "occupancy":
+        if action == "read_detection":
+            start = OCCUPANCY_REGISTER
+            values = read(*target, start, 1)
+            value = values[0]
+            if value not in (0, 1):
+                raise ReadError("The occupancy register returned a value other than 0 or 1.")
+            summary = "Person detected" if value else "Clear"
+        elif action == "read_threshold":
+            start = CONFIDENCE_THRESHOLD_REGISTER
+            values = read(*target, start, 1)
+            summary = f"Minimum confidence: {values[0] / 10:.1f}%"
+        elif action == "write_threshold":
+            value = request.get("threshold")
+            if type(value) is not int or not 0 <= value <= MAX_CONFIDENCE_THRESHOLD:
+                raise ValueError("Choose a confidence threshold from 0.0% to 100.0%.")
+            start = CONFIDENCE_THRESHOLD_REGISTER
+            write(*target, start, value)
+            values = [value]
+            summary = f"Minimum confidence set to {value / 10:.1f}%"
+        else:
+            raise ValueError("Select an occupancy operation.")
+        return {
+            "demo": demo,
+            "action": action,
+            "values": values,
+            "start": start,
+            "endpoint": endpoint,
+            "summary": summary,
+        }
+
+    pump = demo == "pump"
+    start = PUMP_SETPOINT_REGISTER if pump else request.get("start")
+    if type(start) is not int or not 0 <= start <= 65535:
+        raise ValueError("Use a register address between 0 and 65535.")
 
     if action == "read":
         count = 1 if pump else request.get("count")
@@ -156,7 +194,18 @@ def operation(config, context, request):
         values = [value]
     else:
         raise ValueError("Select a register operation.")
-    return {"action": action, "values": values, "start": start, "endpoint": endpoint}
+    result_prefix = "Write acknowledged · " if action == "write" else ""
+    summary = result_prefix + (f"Pump speed setpoint: {values[0]}" if pump else (
+        f"{len(values)} register{'s' if len(values) != 1 else ''}"
+    ))
+    return {
+        "demo": demo,
+        "action": action,
+        "values": values,
+        "start": start,
+        "endpoint": endpoint,
+        "summary": summary,
+    }
 
 
 class WebClientHandler(BaseHTTPRequestHandler):
