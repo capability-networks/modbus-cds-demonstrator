@@ -2,8 +2,12 @@
 """Run the demonstrator's simulated OT register device over Modbus TCP."""
 
 import argparse
+from pathlib import Path
 from struct import pack
 
+from occupancy_state import read_occupancy
+
+from pymodbus import pymodbus_apply_logging_config
 from pymodbus.constants import ExcCodes
 from pymodbus.datastore import (
     ModbusDeviceContext,
@@ -38,6 +42,22 @@ def restrict_functions(sending: bool, pdu: ModbusPDU) -> ModbusPDU:
         device_id=pdu.dev_id,
         transaction=pdu.transaction_id,
     )
+
+
+class LiveOccupancyDevice(ModbusDeviceContext):
+    def __init__(self, path):
+        self.path = path
+
+    def getValues(self, func_code, address, count=1):
+        if func_code != 3:
+            return ExcCodes.ILLEGAL_FUNCTION
+        if address != 0 or count != 1:
+            return ExcCodes.ILLEGAL_ADDRESS
+        value = read_occupancy(self.path)
+        return ExcCodes.DEVICE_BUSY if value is None else [value]
+
+    def setValues(self, func_code, address, values):
+        return ExcCodes.ILLEGAL_FUNCTION
 
 
 def proxy_fault_hooks(device):
@@ -76,11 +96,16 @@ def main() -> None:
     parser.add_argument(
         "--proxy-faults", action="store_true", help="inject OT failures for the proxy smoke test"
     )
-    parser.add_argument(
+    occupancy = parser.add_mutually_exclusive_group()
+    occupancy.add_argument("--occupancy-file", type=Path, help="serve live occupancy from a local sample file")
+    occupancy.add_argument(
         "--occupancy", type=int, choices=(0, 1),
         help="set holding register 0 to a synthetic occupancy value for a path test",
     )
+    parser.add_argument("--debug", action="store_true", help="log Modbus connections and frames")
     args = parser.parse_args()
+    if args.debug:
+        pymodbus_apply_logging_config("DEBUG")
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
     if not 1 <= args.unit <= 247:
@@ -97,6 +122,10 @@ def main() -> None:
         hr=registers,
         ir=ModbusSequentialDataBlock(1, list(range(0x2000, 0x2010))),
     )
+    if args.occupancy_file is not None:
+        if args.proxy_faults:
+            parser.error("--proxy-faults is incompatible with --occupancy-file")
+        device = LiveOccupancyDevice(args.occupancy_file)
     context = ModbusServerContext(devices={args.unit: device}, single=False)
     trace_pdu, trace_packet = proxy_fault_hooks(device) if args.proxy_faults else (restrict_functions, None)
     StartTcpServer(
