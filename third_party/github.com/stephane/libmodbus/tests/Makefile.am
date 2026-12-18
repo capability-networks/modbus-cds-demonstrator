@@ -58,3 +58,7 @@ CLEANFILES = *~ *.log
 
 noinst_SCRIPTS=unit-tests.sh
 TESTS=./unit-tests.sh
+
+EXTRA_DIST += fuzz/Makefile fuzz/README.md fuzz/fuzz-protocol.c fuzz/fuzz-data.c \
+    $(wildcard $(srcdir)/fuzz/corpus/protocol/*) \
+    $(wildcard $(srcdir)/fuzz/corpus/data/*)
