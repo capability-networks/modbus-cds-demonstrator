@@ -36,7 +36,7 @@ option_end()
 option("gateway-modbus-tcp-trace")
     set_default(false)
     set_showmenu(true)
-    set_description("Trace Modbus TCP ingress without Ethernet packet logs")
+    set_description("Trace Modbus requests and OT results without Ethernet packet logs")
 option_end()
 
 option("gateway-network-trace")

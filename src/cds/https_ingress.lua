@@ -15,7 +15,7 @@ function add_https_ingress(stack, credentials)
             add_defines("GATEWAY_HTTPS_STATUS_LED")
             add_deps("gateway_status")
         end
-        if has_config("gateway-network-trace") then
+        if has_config("gateway-network-trace") or has_config("gateway-modbus-tcp-trace") then
             add_defines("GATEWAY_MODBUS_TRACE")
             add_deps("debug")
         end
