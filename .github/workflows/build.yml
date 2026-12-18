@@ -51,6 +51,25 @@ jobs:
           name: policy-evaluator-fuzz-artifacts
           path: src/cds/policy_table/fuzz/artifacts/
           if-no-files-found: ignore
+  libmodbus-fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install fuzzing toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf automake clang libtool pkg-config
+
+      - name: Run libmodbus fuzz smoke tests
+        working-directory: third_party/github.com/stephane/libmodbus
+        run: |
+          set -eu
+          ./autogen.sh
+          CC=clang ./configure --disable-tests
+          make -C tests/fuzz CC=clang smoke
 
   build:
     runs-on: ubuntu-24.04

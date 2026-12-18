@@ -29,3 +29,8 @@ behavior.
  the server and the client. `bandwidth-server-one` can only handles one
  connection at once with a client whereas `bandwidth-server-many-up` opens a
  connection for each new clients (with a limit).
+
+## Fuzz testing
+
+See [fuzz/README.md](fuzz/README.md) for optional libFuzzer targets, sanitizer
+builds, seed corpora, and crash reproduction.
