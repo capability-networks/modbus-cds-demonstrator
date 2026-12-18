@@ -57,3 +57,4 @@ tests/stamp-h2
 /tests/fuzz/work/
 /tests/fuzz/artifacts/
 /tests/fuzz/*.dSYM/
+!/tests/fuzz/Makefile
