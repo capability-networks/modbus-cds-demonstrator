@@ -190,7 +190,16 @@ end
 
 compartment("cds_demo")
     add_files("src/cds_demo/main.cc")
-    add_deps("freestanding")
+    add_deps("freestanding", "debug")
+    if get_config("board") == "sonata" then
+        local displayDrivers = "third_party/github.com/engdoreis/display_drivers"
+        add_defines("GATEWAY_SONATA_LCD")
+        add_files(path.join(displayDrivers, "core/lcd_base.c"),
+                  path.join(displayDrivers, "core/lucida_console_12pt.c"),
+                  path.join(displayDrivers, "st7735/lcd_st7735.c"))
+        add_includedirs(displayDrivers, path.join(displayDrivers, "core"),
+                        path.join(displayDrivers, "st7735"))
+    end
 
 firmware("modbus_cds_demo")
     set_default(not tcpIngressEnabled)
@@ -217,7 +226,7 @@ firmware("modbus_cds_demo")
                 compartment = "cds_demo",
                 entry_point = "demo_start",
                 priority = 1,
-                stack_size = 0x200,
+                stack_size = get_config("board") == "sonata" and 0x1000 or 0x200,
                 trusted_stack_frames = 1
             }
         }

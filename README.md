@@ -65,6 +65,11 @@ for each isolated demo. Keep `client-key.pem` private on the enterprise client.
 The root `.gitignore` excludes the normal build directories and UF2 images;
 check `git status` before staging files.
 
+On Sonata builds, startup draws the Capability Networks gateway mark and
+stacked company name on the board's LCD and prints a matching ASCII mark on
+the UART console. The logo artwork is in
+[`src/cds_demo/assets/capability-networks-logo-stacked-words.svg`](src/cds_demo/assets/capability-networks-logo-stacked-words.svg).
+
 This authentication applies to the HTTPS image. The separate Modbus TCP proxy
 image accepts unauthenticated Modbus TCP and must remain isolated to its lab
 network. The HTTPS image still uses TLS 1.2 and a P-256 server key; it does not
