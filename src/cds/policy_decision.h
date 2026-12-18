@@ -6,8 +6,8 @@
 
 enum class ModbusPolicyDecision : int
 {
-	Deny = 0,
-	Allow = 1,
+    Deny = 0,
+    Allow = 1,
 };
 
 /// Evaluate an operation normalized by the parser.
