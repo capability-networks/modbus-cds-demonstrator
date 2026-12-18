@@ -1,4 +1,47 @@
-# Pi occupancy path test
+# Pi occupancy demo
+
+## Run the live demo
+
+On the Pi, use the existing arm64 detector image containing OpenCV, TFLite,
+the USB Coral runtime and the SSD model under `/demo`. The default image tag
+is `cn-occupany`; export `DETECTOR_IMAGE` if yours differs. Stop the previous
+standalone detector and occupancy server to free the camera, Coral and port
+502. From the repository root:
+
+```sh
+docker compose -f src/cds_demo/compose.occupancy.yaml up --build
+```
+
+The detector logs headcount locally and publishes one bit per successful
+frame to a shared volume. The Modbus service reads the bit at unit 1,
+holding register 0. A missing sample or one older than five seconds produces
+a Modbus exception. Only the Modbus service needs an OT network connection.
+
+Use the same occupancy-policy firmware and Mac credentials as the path test
+below. In the Mac terminal, define `gateway_read` from **Enterprise client**,
+then run:
+
+```sh
+while true; do
+  result=$(printf '\003\000\000\000\001' | gateway_read | od -An -tx1 | tr -d '[:space:]')
+  case "$result" in
+    03020001) echo "Person detected" ;;
+    03020000) echo "Clear" ;;
+    *) echo "Data unavailable" ;;
+  esac
+  sleep 1
+done
+```
+
+Step into and out of the camera view. Covering the lens still provides valid
+frames; to demonstrate a sensor outage, stop the detector from another Pi
+shell with `docker compose -f src/cds_demo/compose.occupancy.yaml stop detector`.
+The Mac should report unavailable within five seconds plus polling time.
+Use `start detector` to resume. To finish, press Ctrl-C in the Mac and Pi
+terminals and run `docker compose -f src/cds_demo/compose.occupancy.yaml down -v`
+on the Pi to remove the demo containers and their latest sample.
+
+## Synthetic path test
 
 Use a synthetic occupancy value to check the Pi → Sonata → enterprise path before connecting inference. Unit 1, function 3, holding register 0 contains either 0 (clear) or 1 (occupied). The policy permits only a single read of register 0. This test checks address selection and forwarding. It does not establish that Sonata rejects an out-of-range response value.
 
@@ -19,10 +62,13 @@ Leave this running in the foreground. The container listens on 1502 and Docker p
 
 ## Sonata build host
 
+The Rust policy build needs a host C linker. In the Ubuntu CHERIoT build container, check `cc --version`. If `cc` is missing, install it with `sudo apt-get update && sudo apt-get install -y build-essential` (omit `sudo` if running as root).
+
 Use the existing HTTPS demo credentials and the CHERIoT toolchain. From the repository root:
 
 ```sh
 xmake config --sdk=/cheriot-tools/ --board=sonata \
+  --rc=/cheriot-tools/bin/rustc \
   --gateway-modbus-tcp=n --gateway-modbus-tcp-proxy=n --gateway-read-only=n \
   --gateway-tls-credentials=/tmp/sonata-demo-tls/credentials.h \
   --gateway-enterprise-ipv4=192.168.1.248 --gateway-ot-ipv4=192.168.10.248 \

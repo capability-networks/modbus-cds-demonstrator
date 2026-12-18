@@ -6,6 +6,8 @@ This project demonstrates a compartmentalised gateway between an enterprise netw
 
 An enterprise client sends a Modbus protocol data unit (PDU) over HTTPS. The gateway parses the PDU, asks a separate policy compartment whether to allow the operation, and passes approved requests to the OT endpoint. The gateway returns the resulting Modbus PDU over HTTPS.
 
+For a live webcam → Coral → Modbus → Sonata demonstration, see the [Pi occupancy demo](src/cds_demo/occupancy.md).
+
 ## Demo scope
 
 This is a lab demonstrator of a compartmentalised Modbus gateway on CHERIoT and
