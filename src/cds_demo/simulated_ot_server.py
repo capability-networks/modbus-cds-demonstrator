@@ -55,6 +55,12 @@ class LiveOccupancyDevice(ModbusDeviceContext):
         self.confidence_threshold_path = confidence_threshold_path
 
     def getValues(self, func_code, address, count=1):
+        # PyModbus reads the written value back using function code 6 when it
+        # builds the acknowledgement for a single-register write.
+        if func_code == 6:
+            if address == 1 and count == 1:
+                return [read_confidence_threshold(self.confidence_threshold_path)]
+            return ExcCodes.ILLEGAL_ADDRESS
         if func_code != 3:
             return ExcCodes.ILLEGAL_FUNCTION
         if count == 1 and address == 0:
