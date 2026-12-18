@@ -1,6 +1,9 @@
 #include "modbus_parser.h"
 #include "modbus_reply.hh"
 
+#ifdef GATEWAY_HTTPS_STATUS_LED
+#    include "../cds_demo/gateway_status.hh"
+#endif
 #include <NetAPI.h>
 #include <bearssl.h>
 #include <cheri-builtins.h>
@@ -503,6 +506,9 @@ void __cheri_compartment("https_ingress") https_ingress_run()
           &listenBudget, MALLOC_CAPABILITY, STATIC_SEALED_VALUE(httpsListener));
         if (cheri_tag_get(listener))
         {
+#ifdef GATEWAY_HTTPS_STATUS_LED
+            https_listener_status(true);
+#endif
             while (true)
             {
                 Timeout acceptBudget{UnlimitedTimeout};
@@ -517,6 +523,9 @@ void __cheri_compartment("https_ingress") https_ingress_run()
                 serve(socket, key);
                 close_socket(socket);
             }
+#ifdef GATEWAY_HTTPS_STATUS_LED
+            https_listener_status(false);
+#endif
             close_socket(listener);
         }
         Timeout retry{TICK_RATE_HZ};

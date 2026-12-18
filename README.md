@@ -73,7 +73,10 @@ the UART console. The logo artwork is in
 On Sonata, user LED 0 pulses once per second. Green LEDs 1 and 4 stay on while
 the enterprise and OT stacks respectively report IPv4 up. User LED 3 pulses
 for about 200 ms after a successful external Modbus read or write reply.
-Repeated replies extend the pulse. The RGB LEDs show read and write policy
+Repeated replies extend the pulse. Red user LED 2 lights on an OT connection
+failure, timeout, or malformed reply and clears on the next successful external
+read or write. A device exception leaves the indicator in its previous state.
+Green user LED 6 lights when enterprise IPv4 is up and the HTTPS listener is open. The RGB LEDs show read and write policy
 decisions independently.
 
 This authentication applies to the HTTPS image. The separate Modbus TCP proxy

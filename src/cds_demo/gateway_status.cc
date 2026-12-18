@@ -8,6 +8,8 @@ namespace
 {
     std::atomic<uint32_t> enterpriseUp{0};
     std::atomic<uint32_t> otUp{0};
+    std::atomic<uint32_t> otFault{0};
+    std::atomic<uint32_t> httpsListening{0};
     std::atomic<uint32_t> replyPending{0};
 }
 
@@ -21,9 +23,18 @@ void ot_ipv4_status(bool up)
     otUp.store(up);
 }
 
-void ot_reply_received()
+void https_listener_status(bool listening)
 {
-    replyPending.store(1);
+    httpsListening.store(listening);
+}
+
+void ot_exchange_status(bool success)
+{
+    otFault.store(!success);
+    if (success)
+    {
+        replyPending.store(1);
+    }
 }
 
 void gateway_status_run()
@@ -41,7 +52,9 @@ void gateway_status_run()
         }
         gpio->set_output(0, phase < 2);
         gpio->set_output(1, enterpriseUp.load() != 0);
+        gpio->set_output(2, otFault.load() != 0);
         gpio->set_output(4, otUp.load() != 0);
+        gpio->set_output(6, httpsListening.load() && enterpriseUp.load());
         gpio->set_output(3, replyIntervals != 0);
         if (replyIntervals != 0)
         {

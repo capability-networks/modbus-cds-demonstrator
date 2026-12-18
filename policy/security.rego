@@ -191,7 +191,9 @@ allowed_call(edge) if edge in {
     ["OTTCPIP", "gateway_status", "ot_ipv4_status"],
 }
 
-allowed_call(["modbus_shim", "gateway_status", "ot_reply_received"]) if endpoint == "modbus_shim"
+allowed_call(["modbus_shim", "gateway_status", "ot_exchange_status"]) if endpoint == "modbus_shim"
+
+allowed_call(["https_ingress", "gateway_status", "https_listener_status"]) if ingress == "https_ingress"
 
 allowed_call(edge) if {
 	ingress == "modbus_tcp_ingress"

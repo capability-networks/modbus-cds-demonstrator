@@ -104,6 +104,16 @@ namespace
         ModbusTrace::log("Function {} at {} quantity {} returned {} (status {})",
                          operation.function, operation.start, operation.quantity, rc, result);
 #endif
+#ifdef GATEWAY_OT_REPLY_LED
+        // A Modbus exception is a device response. Keep the previous fault
+        // state until a read or write succeeds.
+        bool deviceException = (result <= -EMBXILFUN && result >= -EMBXMEMPAR) ||
+                               result == -EMBXGPATH || result == -EMBXGTAR;
+        if (!deviceException)
+        {
+            ot_exchange_status(result == 0);
+        }
+#endif
         modbus_free(ctx);
         return result;
     }
@@ -160,8 +170,5 @@ int modbus_ot_execute(const ModbusOperation *input, ModbusReply *reply)
         return -EINVAL;
     }
     memcpy(reply, &response, sizeof(response));
-#ifdef GATEWAY_OT_REPLY_LED
-    ot_reply_received();
-#endif
     return 0;
 }
