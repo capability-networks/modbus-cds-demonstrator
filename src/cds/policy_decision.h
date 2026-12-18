@@ -13,3 +13,7 @@ enum class ModbusPolicyDecision : int
 /// Evaluate an operation normalized by the parser.
 ModbusPolicyDecision __cheri_compartment("policy_decision")
 modbus_policy_decide(const ModbusOperation *operation);
+
+#ifdef GATEWAY_POLICY_LEDS
+void __cheri_compartment("policy_decision") policy_decision_status();
+#endif
