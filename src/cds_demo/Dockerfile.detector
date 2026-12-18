@@ -1,0 +1,54 @@
+FROM --platform=linux/arm64 debian:bookworm-slim
+
+WORKDIR /demo
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    python3 \
+    python3-pip \
+    python3-venv \
+    libusb-1.0-0 \
+    libgl1 \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV VIRTUAL_ENV=/opt/venv
+ENV PATH="/opt/venv/bin:${PATH}"
+
+RUN python3 -m venv "$VIRTUAL_ENV"
+
+RUN set -eu; \
+    model=ssd_mobilenet_v2_coco_quant_postprocess_edgetpu.tflite; \
+    curl -fsSL "https://raw.githubusercontent.com/google-coral/test_data/master/$model" -o "/demo/$model"; \
+    printf '%s  %s\n' \
+        b94e2d58222c32f31062c7604e10488e2aba9259ab77462039476a3ba4597fef "/demo/$model" \
+        | sha256sum -c -
+
+RUN set -eu; \
+    mkdir -p /tmp/coral; \
+    cd /tmp/coral; \
+    releases=https://github.com/feranick; \
+    deb=libedgetpu1-std_16.0tf2.17.1-1.bookworm_arm64.deb; \
+    tflite=tflite_runtime-2.17.1-cp311-cp311-linux_aarch64.whl; \
+    pycoral=pycoral-2.0.3-cp311-cp311-linux_aarch64.whl; \
+    curl -fsSLO "$releases/libedgetpu/releases/download/16.0TF2.17.1-1/$deb"; \
+    curl -fsSLO "$releases/TFlite-builds/releases/download/v2.17.1/$tflite"; \
+    curl -fsSLO "$releases/pycoral/releases/download/2.0.3TF2.17.1/$pycoral"; \
+    printf '%s  %s\n' \
+        f05bd2b2fd03f376495ecc2290dd6c5e0fcc147b03744dacc411499fdde1d690 "$deb" \
+        dd3768be23a44eb59b59b686cce943a1eef62c0160911fec4d3251d9c8ba97ab "$tflite" \
+        704fadb3c9feed7860833137a36a2983fec2c92b281a2326c55555848e92af5b "$pycoral" \
+        | sha256sum -c -; \
+    dpkg-deb -x "$deb" /; \
+    python3 -m pip install --no-cache-dir --break-system-packages --only-binary=:all: \
+        'numpy==1.26.4' 'Pillow==10.4.0' opencv-python-headless "./$tflite" "./$pycoral"; \
+    python3 -m pip check; \
+    python3 -c 'from tflite_runtime.interpreter import Interpreter; from pycoral.utils.edgetpu import list_edge_tpus'; \
+    cd /; \
+    rm -rf /tmp/coral; \
+    ldconfig
+
+COPY requirements-ot.txt .
+RUN python3 -m pip install --no-cache-dir --break-system-packages -r requirements-ot.txt
+
+COPY occupancy_detection.py occupancy_state.py simulated_ot_server.py ./
