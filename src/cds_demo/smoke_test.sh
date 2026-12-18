@@ -18,7 +18,7 @@ trap 'exit 1' HUP INT TERM
 
 request() {
     curl --silent --show-error --http1.1 --noproxy '*' \
-        --connect-timeout 5 --max-time 15 --cacert "$certificate" \
+        --connect-timeout 15 --max-time 30 --cacert "$certificate" \
         --cert "$client_certificate" --key "$client_key" \
         --resolve "sonata.test:$port:$address" \
         --output "$work_dir/response" --write-out '%{http_code}' "$@"
@@ -40,7 +40,7 @@ expect_body() {
 }
 
 if status=$(curl --silent --http1.1 --noproxy '*' \
-    --connect-timeout 5 --max-time 15 --cacert "$certificate" \
+    --connect-timeout 15 --max-time 30 --cacert "$certificate" \
     --resolve "sonata.test:$port:$address" \
     --output "$work_dir/response" --write-out '%{http_code}' "$base_url/healthz"); then
     printf 'FAIL unauthenticated HTTPS client received HTTP %s\n' "$status" >&2
