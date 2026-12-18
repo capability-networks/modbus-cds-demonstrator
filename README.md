@@ -105,6 +105,61 @@ configuration and rebuild. This traces received Ethernet frames, VLAN handling,
 and decisions in both firewalls. The option defaults to off. The TCP/IP startup
 and IPv4 address messages are available with either setting.
 
+### UART event log
+
+Sonata builds enable the queued event log by default. On the HTTPS gateway,
+follow a read or write using its `req` number across the policy decision,
+external Modbus result, and selected HTTP response. `req=0` denotes a
+record without request correlation. Timestamps are milliseconds from the board cycle counter
+(modulo 2³²). OT duration includes the connection and transaction.
+
+```text
+ms=9230       level=INFO  tid=9     src=policy_decision          req=7          event=allow fc=3 reg=0 qty=1
+ms=9244       level=INFO  tid=9     src=modbus_shim              req=7          event=ot_complete status=0 elapsed_ms=14
+ms=9245       level=INFO  tid=9     src=https_ingress            req=7          event=http_response status=200
+```
+
+Each record starts with the same six space-separated fields in order:
+`ms`, `level`, `tid`, `src`, `req`, and `event`. Padding between fields aligns the columns. Treat runs of spaces as a single separator
+outside quoted values. Event-specific fields follow.
+Identifiers and numbers are bare tokens. Free-text values such as `msg` and
+`function` are double-quoted, with JSON string escaping (non-ASCII bytes
+are escaped individually). To skip the banner, select lines beginning with
+`ms=`.
+
+To add the originating thread name and configured base priority, pipe a
+capture through the decoder with the linker report for the flashed image:
+
+```sh
+python3 src/cds_demo/annotate_uart.py build/cheriot/cheriot/release/modbus_cds_demo.json < uart.log
+```
+
+For packet correlation, run the decoder on the capture host with the live UART
+as input. Set `UART_PORT` to the serial device already configured for Sonata
+and close any serial terminal reading it.
+
+```sh
+python3 src/cds_demo/annotate_uart.py --timestamp < "$UART_PORT" | tee gateway-uart.log
+```
+
+Each event gains a field such as `host_utc=2026-12-18T15:05:17.934223Z`.
+Optionally pass the linker report to include thread metadata. Display the
+packet capture in UTC and synchronise the hosts' clocks if capturing on a
+different machine. This timestamp records when the decoder reads a complete
+line. Queueing, UART transmission and host buffering can delay it relative to
+the network event. Use the board's `ms` for firmware timing. Applying
+`--timestamp` during replay records the replay time.
+
+The lowest-priority writer polls a 64-record queue approximately every
+20 ms when idle. Four slots are reserved for warnings. Under sustained
+load the writer emits a WARN record with the number dropped. SDK diagnostics,
+including LCD startup, network lifecycle and optional packet traces, use the
+same metadata with `DEBUG` severity and a readable `msg` field. SDK failures
+use `ERROR`. These diagnostics write synchronously, so enabling packet traces
+can affect network timing. The Cap Net startup banner remains plain ASCII.
+For timing comparisons, configure with
+`--gateway-event-log=n` and rebuild.
+
 ## Try a request
 
 Set `ENTERPRISE_IP` to the board’s address on VLAN 200. First check HTTPS connectivity:
