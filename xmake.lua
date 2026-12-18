@@ -160,11 +160,30 @@ if sharedEthernet then
         ethernet_dependency = "shared_ethernet",
     }
 end
+option("gateway-event-log")
+    set_default(true)
+    set_showmenu(true)
+    set_description("Queue structured gateway events for the Sonata UART")
+option_end()
+
+gatewayEventLog = get_config("board") == "sonata" and has_config("gateway-event-log")
+if gatewayEventLog then
+    compartment("gateway_log")
+        set_default(false)
+        add_files("src/cds_demo/gateway_log.cc")
+        add_deps("stdio", "freestanding")
+    target_end()
+end
+
 local statusLeds = get_config("board") == "sonata"
 if statusLeds then
     compartment("gateway_status")
         set_default(false)
         add_files("src/cds_demo/gateway_status.cc")
+        if gatewayEventLog then
+            add_defines("GATEWAY_EVENT_LOG")
+            add_deps("gateway_log")
+        end
     target_end()
     if sharedEthernet then
         for _, instance in ipairs({stack, enterpriseStack}) do
@@ -175,6 +194,15 @@ if statusLeds then
 end
 
 local function add_status_thread(threads)
+    if gatewayEventLog then
+        table.insert(threads, {
+            compartment = "gateway_log",
+            entry_point = "gateway_log_run",
+            priority = 0,
+            stack_size = 0x600,
+            trusted_stack_frames = 2,
+        })
+    end
     if statusLeds then
         table.insert(threads, {
             compartment = "gateway_status",
@@ -215,6 +243,7 @@ end
 
 compartment("cds_demo")
     add_files("src/cds_demo/main.cc")
+    if gatewayEventLog then add_defines("GATEWAY_EVENT_LOG") end
     add_deps("freestanding", "debug")
     if get_config("board") == "sonata" then
         local displayDrivers = "third_party/github.com/engdoreis/display_drivers"

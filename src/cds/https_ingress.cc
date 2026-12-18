@@ -1,4 +1,7 @@
 #include "modbus_parser.h"
+#ifdef GATEWAY_EVENT_LOG
+#    include "../cds_demo/gateway_log.hh"
+#endif
 #include "modbus_reply.hh"
 
 #ifdef GATEWAY_HTTPS_STATUS_LED
@@ -23,6 +26,7 @@ using ModbusTrace = ConditionalDebug<true, "HTTPS ingress">;
 
 namespace
 {
+    uint32_t requestId; // One active HTTPS client at a time.
     constexpr uint16_t HttpsPort = 443;
     constexpr size_t MaxHeaders = 2048;
     constexpr uint16_t PumpSpeedSetpoint = 15;
@@ -188,6 +192,10 @@ namespace
     void respond(br_sslio_context &io, const char *status, const char *type = nullptr,
                  const void *body = nullptr, size_t length = 0, const char *extra = "")
     {
+#ifdef GATEWAY_EVENT_LOG
+        unsigned code = (status[0] - '0') * 100 + (status[1] - '0') * 10 + status[2] - '0';
+        log_http_response(requestId, code);
+#endif
         char headers[160];
         int size = snprintf(headers, sizeof(headers),
                             "HTTP/1.1 %s\r\nContent-Length: %u\r\n%s%s%s%sConnection: close\r\n\r\n",
@@ -222,7 +230,7 @@ namespace
           cheri_bounds_set(pdu, length), CHERI_PERM_LOAD));
         auto *output = static_cast<ModbusReply *>(cheri_permissions_and(
           cheri_bounds_set(&reply, sizeof(reply)), CHERI_PERM_STORE));
-        return modbus_parse_and_execute(input, length, output);
+        return modbus_parse_and_execute(input, length, output, requestId);
     }
 
     void trim_json_whitespace(std::string_view &body)
@@ -300,6 +308,7 @@ namespace
 
     void handle_request(br_sslio_context &io)
     {
+        if (++requestId == 0) ++requestId;
         char request[MaxHeaders];
         size_t used = 0;
         size_t headerEnd = 0;

@@ -155,7 +155,7 @@ namespace
     }
 }
 
-int modbus_parse_and_execute(const uint8_t *pdu, size_t length, ModbusReply *reply)
+int modbus_parse_and_execute(const uint8_t *pdu, size_t length, ModbusReply *reply, uint32_t requestId)
 {
     using namespace CHERI;
     if (length == 0 || length > MODBUS_MAX_PDU_LENGTH)
@@ -171,6 +171,7 @@ int modbus_parse_and_execute(const uint8_t *pdu, size_t length, ModbusReply *rep
     uint8_t snapshot[MODBUS_MAX_PDU_LENGTH];
     memcpy(snapshot, pdu, length);
     ModbusOperation request{};
+    request.requestId = requestId;
     request.function = snapshot[0];
     if (request.function == 0 || (request.function & 0x80) != 0)
     {

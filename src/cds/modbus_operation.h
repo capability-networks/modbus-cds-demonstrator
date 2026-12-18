@@ -24,6 +24,7 @@ struct ModbusOperation
     static constexpr size_t CoilWordBits = 16;
     static constexpr size_t MaxWriteCoils = MaxWriteRegisters * CoilWordBits;
 
+    uint32_t requestId;
     ModbusOperationKind kind;
     uint8_t function;
     uint16_t start;

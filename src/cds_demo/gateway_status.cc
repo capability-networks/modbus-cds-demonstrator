@@ -1,4 +1,7 @@
 #include "gateway_status.hh"
+#ifdef GATEWAY_EVENT_LOG
+#    include "../cds_demo/gateway_log.hh"
+#endif
 
 #include <atomic>
 #include <platform-gpio.hh>
@@ -16,16 +19,25 @@ namespace
 void enterprise_ipv4_status(bool up)
 {
     enterpriseUp.store(up);
+#ifdef GATEWAY_EVENT_LOG
+    log_enterprise_ipv4(up);
+#endif
 }
 
 void ot_ipv4_status(bool up)
 {
     otUp.store(up);
+#ifdef GATEWAY_EVENT_LOG
+    log_ot_ipv4(up);
+#endif
 }
 
 void https_listener_status(bool listening)
 {
     httpsListening.store(listening);
+#ifdef GATEWAY_EVENT_LOG
+    log_listener(listening);
+#endif
 }
 
 void ot_exchange_status(bool success)

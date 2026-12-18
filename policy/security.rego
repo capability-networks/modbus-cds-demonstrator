@@ -187,6 +187,12 @@ violations contains sprintf("unexpected gateway call: %v", [edge]) if {
 allowed_call(edge) if edge in flow
 
 allowed_call(edge) if edge in {
+    ["policy_decision", "gateway_log", "log_policy"],
+    ["https_ingress", "gateway_log", "log_http_response"],
+    ["modbus_shim", "gateway_log", "log_ot_result"],
+}
+
+allowed_call(edge) if edge in {
     ["EnterpriseTCPIP", "gateway_status", "enterprise_ipv4_status"],
     ["OTTCPIP", "gateway_status", "ot_ipv4_status"],
 }

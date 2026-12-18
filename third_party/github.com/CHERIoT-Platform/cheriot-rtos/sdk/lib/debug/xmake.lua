@@ -3,6 +3,10 @@ library("debug")
   add_options("print-floats", "print-doubles")
   add_files("debug.cc")
   on_load(function(target)
+    if get_config("board") == "sonata" and has_config("gateway-event-log") then
+      target:add("defines", "GATEWAY_STRUCTURED_DEBUG")
+      target:add("includedirs", path.join(os.projectdir(), "src/cds_demo"))
+    end
     if get_config("print-floats") then
       target:add('deps', "softfloat32compare")
       target:add('deps', "softfloat32convert")

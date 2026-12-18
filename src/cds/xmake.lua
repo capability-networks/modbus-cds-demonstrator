@@ -32,6 +32,10 @@ target_end()
 compartment("policy_decision")
     set_default(false)
     add_files("policy_decision.cc")
+    if gatewayEventLog then
+        add_defines("GATEWAY_EVENT_LOG")
+        add_deps("gateway_log")
+    end
     if get_config("board") == "sonata" then
         add_defines("GATEWAY_POLICY_LEDS")
     end

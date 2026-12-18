@@ -1,3 +1,4 @@
+#include "gateway_banner.hh"
 #include <compartment.h>
 #include <debug.hh>
 #ifdef GATEWAY_SONATA_LCD
@@ -120,14 +121,9 @@ namespace
 
 int __cheri_compartment("cds_demo") demo_start()
 {
-    // Start below the log prefix. Serial terminals need CR to align each row.
-    Debug::log("\r\n"
-               "   ____                   _   _          _\r\n"
-               "  / ___|   __ _   _ __   | \\ | |   ___  | |_\r\n"
-               " | |      / _` | | '_ \\  |  \\| |  / _ \\ | __|\r\n"
-               " | |___  | (_| | | |_) | | |\\  | |  __/ | |_\r\n"
-               "  \\____|  \\__,_| | .__/  |_| \\_|  \\___|  \\__|\r\n"
-               "                 |_|\r");
+#ifndef GATEWAY_EVENT_LOG
+    Debug::log(GatewayBanner);
+#endif
 #ifdef GATEWAY_SONATA_LCD
     display_company_logo();
 #endif

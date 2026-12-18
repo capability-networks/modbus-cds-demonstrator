@@ -1,4 +1,8 @@
 #include "modbus_ot_endpoint.h"
+#ifdef GATEWAY_EVENT_LOG
+#    include "../cds_demo/gateway_log.hh"
+#    include <thread.h>
+#endif
 
 #ifdef GATEWAY_OT_REPLY_LED
 #    include "../cds_demo/gateway_status.hh"
@@ -160,7 +164,13 @@ int modbus_ot_execute(const ModbusOperation *input, ModbusReply *reply)
     }
 
     LockGuard guard{transactionLock};
+#ifdef GATEWAY_EVENT_LOG
+    uint64_t startCycles = rdcycle64();
+#endif
     int result = transact(operation, response);
+#ifdef GATEWAY_EVENT_LOG
+    log_ot_result(operation.requestId, result, (rdcycle64() - startCycles) / (CPU_TIMER_HZ / 1000));
+#endif
     if (result != 0)
     {
         return result;

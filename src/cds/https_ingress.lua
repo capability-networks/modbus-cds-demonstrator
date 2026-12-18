@@ -20,6 +20,10 @@ function add_https_ingress(stack, credentials)
             add_deps("debug")
         end
         add_files(path.join(sourceDir, "https_ingress.cc"))
+        if gatewayEventLog then
+            add_defines("GATEWAY_EVENT_LOG")
+            add_deps("gateway_log")
+        end
         for _, dir in ipairs({"aead", "codec", "ec", "hash", "int", "mac", "rand",
                               "rsa", "ssl", "symcipher", "x509"}) do
             add_files(path.join(bearssl, "src", dir, "*.c"))
