@@ -261,6 +261,7 @@ else := "https_ingress_run()"
 
 thread_entries := {
 	ingress: ingress_entry,
+	"policy_decision": "policy_decision_status()",
 	"ot_network_start": "start_stack()",
 	"EnterpriseTCPIP": "ip_thread_entry()",
 	"OTTCPIP": "ip_thread_entry()",
@@ -304,6 +305,27 @@ violations contains "shared_ethernet lacks the Sonata Ethernet SPI capability" i
 		ethernet_mmio(entry)
 		entry.start == 2150633472
 		entry.length == 4096
+		entry.permits_load
+		entry.permits_store]) == 0
+}
+
+# Only the decision compartment may change the two status LEDs.
+rgbled_mmio(entry) if {
+	entry.kind == "MMIO"
+	entry.start < 2147520544
+	entry.start + entry.length > 2147520512
+}
+
+violations contains sprintf("RGB LED MMIO imported by %s", [owner]) if {
+	some imported in imports
+	[owner, entry] := imported
+	rgbled_mmio(entry)
+	owner != "policy_decision"
+}
+
+violations contains "policy_decision lacks the Sonata RGB LED capability" if {
+	count([entry | some entry in input.compartments.policy_decision.imports
+		rgbled_mmio(entry)
 		entry.permits_load
 		entry.permits_store]) == 0
 }

@@ -221,6 +221,15 @@ firmware("modbus_cds_demo")
                 trusted_stack_frames = 1
             }
         }
+        if get_config("board") == "sonata" and (httpsEnabled or liveOt) then
+            table.insert(threads, {
+                compartment = "policy_decision",
+                entry_point = "policy_decision_status",
+                priority = 2,
+                stack_size = 0x400,
+                trusted_stack_frames = 2,
+            })
+        end
         local function add_stack_threads(instance)
             table.insert(threads, {
                 compartment = instance.tcpip,
@@ -323,6 +332,13 @@ if tcpIngressEnabled then
                 },
             }
             if proxyEnabled then
+                table.insert(threads, {
+                    compartment = "policy_decision",
+                    entry_point = "policy_decision_status",
+                    priority = 2,
+                    stack_size = 0x400,
+                    trusted_stack_frames = 2,
+                })
                 table.insert(threads, {
                     compartment = stack.tcpip,
                     entry_point = "ip_thread_entry",

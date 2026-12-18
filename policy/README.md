@@ -5,7 +5,11 @@ CHERIoT Audit checks the linker report for the gateway firmware. The Rego policy
 - Only egress can invoke the selected OT endpoint. The simulated endpoint has no OT TCP connection authority. The external endpoint holds one OT TCP connection capability for port 502. The HTTPS ingress holds one enterprise TCP listener capability for port 443. The Modbus TCP ingress holds one enterprise TCP listener capability for port 502.
 - Enterprise and OT have separate stack compartments and socket sealing keys. Only the respective firewall can call its port of the shared Ethernet driver.
 - The shared Ethernet driver owns the Ethernet SPI capability and can acknowledge its interrupt. The Sonata entropy compartment may observe the interrupt without acknowledging it.
-- Gateway compartments have no shared-object imports. Thread entry points cannot start execution directly in the parser, policy compartments, egress or OT endpoint.
+- Gateway compartments have no shared-object imports. The policy decision compartment has one status thread and owns the RGB LED capability. Thread entry points cannot start execution directly in the parser, enforcement, egress or OT endpoint.
+
+On Sonata, LED 0 reports read decisions and LED 1 reports write decisions.
+Green means allowed, red means denied, and each indication clears after three
+seconds. Unclassified operations do not light either LED.
 
 After building the HTTPS-enabled Sonata firmware, run this from the repository root with the CHERIoT SDK tools on your path.
 

@@ -7,4 +7,4 @@
 #define LIBMODBUS_VERSION_STRING "3.2.0"
 #define LIBMODBUS_VERSION_HEX 0x030200
 #define LIBMODBUS_VERSION_CHECK(major, minor, micro) \
-	(LIBMODBUS_VERSION_HEX >= (((major) << 16) | ((minor) << 8) | (micro)))
+    (LIBMODBUS_VERSION_HEX >= (((major) << 16) | ((minor) << 8) | (micro)))

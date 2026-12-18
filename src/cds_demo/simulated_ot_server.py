@@ -76,6 +76,10 @@ def main() -> None:
     parser.add_argument(
         "--proxy-faults", action="store_true", help="inject OT failures for the proxy smoke test"
     )
+    parser.add_argument(
+        "--occupancy", type=int, choices=(0, 1),
+        help="set holding register 0 to a synthetic occupancy value for a path test",
+    )
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
@@ -83,7 +87,10 @@ def main() -> None:
         parser.error("--unit must be between 1 and 247")
 
     # ModbusDeviceContext adds one to the zero-based wire address.
-    registers = ModbusSequentialDataBlock(1, list(INITIAL_REGISTERS))
+    values = list(INITIAL_REGISTERS)
+    if args.occupancy is not None:
+        values[0] = args.occupancy
+    registers = ModbusSequentialDataBlock(1, values)
     device = ModbusDeviceContext(
         co=ModbusSequentialDataBlock(1, [True, False] * 8),
         di=ModbusSequentialDataBlock(1, [False, True] * 8),

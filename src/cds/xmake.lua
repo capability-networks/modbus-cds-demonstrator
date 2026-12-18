@@ -32,6 +32,9 @@ target_end()
 compartment("policy_decision")
     set_default(false)
     add_files("policy_decision.cc")
+    if get_config("board") == "sonata" then
+        add_defines("GATEWAY_POLICY_LEDS")
+    end
     if usePolicyTable then
         local absolutePolicy = path.absolute(policyFile, os.projectdir())
         -- Pass the selected policy to Cargo without a shell or a shared
