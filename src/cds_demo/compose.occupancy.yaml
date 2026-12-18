@@ -7,7 +7,7 @@ services:
     image: cn-occupancy-detector
     pull_policy: never
     working_dir: /demo
-    command: ["python", "/demo/occupancy_detection.py", "--occupancy-file", "/state/latest"]
+    command: ["python", "/demo/occupancy_detection.py", "--occupancy-file", "/state/latest", "--confidence-threshold-file", "/state/confidence_threshold"]
     network_mode: none
     devices:
       - /dev/video0:/dev/video0
@@ -21,9 +21,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.occupancy-server
-    command: ["python", "simulated_ot_server.py", "--bind", "0.0.0.0", "--port", "1502", "--occupancy-file", "/state/latest"]
+    command: ["python", "simulated_ot_server.py", "--bind", "0.0.0.0", "--port", "1502", "--occupancy-file", "/state/latest", "--confidence-threshold-file", "/state/confidence_threshold"]
     volumes:
-      - occupancy:/state:ro
+      - occupancy:/state
     ports:
       - "192.168.10.12:502:1502"
 volumes:

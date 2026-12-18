@@ -5,7 +5,12 @@ import argparse
 from pathlib import Path
 from struct import pack
 
-from occupancy_state import read_occupancy
+from occupancy_state import (
+    MAX_CONFIDENCE_THRESHOLD,
+    publish_confidence_threshold,
+    read_confidence_threshold,
+    read_occupancy,
+)
 
 from pymodbus import pymodbus_apply_logging_config
 from pymodbus.constants import ExcCodes
@@ -45,19 +50,38 @@ def restrict_functions(sending: bool, pdu: ModbusPDU) -> ModbusPDU:
 
 
 class LiveOccupancyDevice(ModbusDeviceContext):
-    def __init__(self, path):
-        self.path = path
+    def __init__(self, occupancy_path, confidence_threshold_path):
+        self.occupancy_path = occupancy_path
+        self.confidence_threshold_path = confidence_threshold_path
 
     def getValues(self, func_code, address, count=1):
         if func_code != 3:
             return ExcCodes.ILLEGAL_FUNCTION
-        if address != 0 or count != 1:
+        if count == 1 and address == 0:
+            value = read_occupancy(self.occupancy_path)
+            return ExcCodes.DEVICE_BUSY if value is None else [value]
+        if count == 1 and address == 1:
+            return [read_confidence_threshold(self.confidence_threshold_path)]
+        if count == 2 and address == 0:
+            value = read_occupancy(self.occupancy_path)
+            return (
+                ExcCodes.DEVICE_BUSY
+                if value is None
+                else [value, read_confidence_threshold(self.confidence_threshold_path)]
+            )
+        if address < 0 or count < 1:
             return ExcCodes.ILLEGAL_ADDRESS
-        value = read_occupancy(self.path)
-        return ExcCodes.DEVICE_BUSY if value is None else [value]
+        return ExcCodes.ILLEGAL_ADDRESS
 
     def setValues(self, func_code, address, values):
-        return ExcCodes.ILLEGAL_FUNCTION
+        if func_code != 6:
+            return ExcCodes.ILLEGAL_FUNCTION
+        if address != 1 or len(values) != 1:
+            return ExcCodes.ILLEGAL_ADDRESS
+        value = values[0]
+        if not 0 <= value <= MAX_CONFIDENCE_THRESHOLD:
+            return ExcCodes.ILLEGAL_DATA_VALUE
+        publish_confidence_threshold(self.confidence_threshold_path, value)
 
 
 def proxy_fault_hooks(device):
@@ -98,6 +122,11 @@ def main() -> None:
     )
     occupancy = parser.add_mutually_exclusive_group()
     occupancy.add_argument("--occupancy-file", type=Path, help="serve live occupancy from a local sample file")
+    parser.add_argument(
+        "--confidence-threshold-file", type=Path,
+        default=Path("/state/confidence_threshold"),
+        help="store the confidence threshold written to holding register 1",
+    )
     occupancy.add_argument(
         "--occupancy", type=int, choices=(0, 1),
         help="set holding register 0 to a synthetic occupancy value for a path test",
@@ -125,7 +154,9 @@ def main() -> None:
     if args.occupancy_file is not None:
         if args.proxy_faults:
             parser.error("--proxy-faults is incompatible with --occupancy-file")
-        device = LiveOccupancyDevice(args.occupancy_file)
+        device = LiveOccupancyDevice(
+            args.occupancy_file, args.confidence_threshold_file
+        )
     context = ModbusServerContext(devices={args.unit: device}, single=False)
     trace_pdu, trace_packet = proxy_fault_hooks(device) if args.proxy_faults else (restrict_functions, None)
     StartTcpServer(

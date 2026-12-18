@@ -8,14 +8,17 @@ import cv2
 import numpy as np
 import tflite_runtime.interpreter as tflite
 
-from occupancy_state import publish_occupancy
+from occupancy_state import (
+    DEFAULT_CONFIDENCE_THRESHOLD,
+    publish_occupancy,
+    read_confidence_threshold,
+)
 
 MODEL_PATH = "ssd_mobilenet_v2_coco_quant_postprocess_edgetpu.tflite"
-CONFIDENCE_THRESHOLD = 0.5
 PERSON_CLASS_ID = 0
 
 
-def detect(state):
+def detect(state, threshold_file):
     delegate = tflite.load_delegate("libedgetpu.so.1")
     interpreter = tflite.Interpreter(
         model_path=MODEL_PATH, experimental_delegates=[delegate]
@@ -38,13 +41,23 @@ def detect(state):
             interpreter.invoke()
             classes = interpreter.get_tensor(outputs[1]["index"])[0]
             scores = interpreter.get_tensor(outputs[2]["index"])[0]
+            threshold = (
+                read_confidence_threshold(threshold_file)
+                if threshold_file is not None
+                else DEFAULT_CONFIDENCE_THRESHOLD
+            )
             people = sum(1 for c, s in zip(classes, scores)
-                         if int(c) == PERSON_CLASS_ID and s >= CONFIDENCE_THRESHOLD)
+                         if int(c) == PERSON_CLASS_ID and s * 1000 >= threshold)
             if state is not None:
                 publish_occupancy(state, people > 0)
-            if people != previous:
-                print(f"Occupied: {people > 0} | Headcount: {people}", flush=True)
-                previous = people
+            current = (people, threshold)
+            if current != previous:
+                print(
+                    f"Occupied: {people > 0} | Headcount: {people} | "
+                    f"Minimum confidence: {threshold / 10:.1f}%",
+                    flush=True,
+                )
+                previous = current
     finally:
         cap.release()
 
@@ -56,12 +69,17 @@ def stop(_signum, _frame):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--occupancy-file", type=Path, help="publish each inference here")
-    state = parser.parse_args().occupancy_file
+    parser.add_argument(
+        "--confidence-threshold-file", type=Path,
+        help="read the Modbus-configured confidence threshold from here",
+    )
+    args = parser.parse_args()
+    state = args.occupancy_file
     signal.signal(signal.SIGTERM, stop)
     if state is not None:
         publish_occupancy(state, None)
     try:
-        detect(state)
+        detect(state, args.confidence_threshold_file)
     finally:
         if state is not None:
             publish_occupancy(state, None)
