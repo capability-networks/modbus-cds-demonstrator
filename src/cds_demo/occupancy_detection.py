@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import signal
+import time
 
 import cv2
 import numpy as np
@@ -17,6 +18,12 @@ from occupancy_state import (
 MODEL_PATH = "ssd_mobilenet_v2_coco_quant_postprocess_edgetpu.tflite"
 PERSON_CLASS_ID = 0
 
+# A camera that misses a few frames must not cost the published sample:
+# occupancy_state discards one older than five seconds, and giving up here
+# unlinks it and stops the process.
+FRAME_RETRY_BUDGET_SECONDS = 2.0
+FRAME_RETRY_DELAY_SECONDS = 0.2
+
 
 def detect(state, threshold_file):
     delegate = tflite.load_delegate("libedgetpu.so.1")
@@ -29,12 +36,20 @@ def detect(state, threshold_file):
     _, height, width, _ = input_tensor["shape"]
 
     previous = None
+    frame_deadline = None
     cap = cv2.VideoCapture(0)
     try:
         while True:
             ok, frame = cap.read()
             if not ok:
-                raise RuntimeError("Could not read a frame from /dev/video0")
+                now = time.monotonic()
+                if frame_deadline is None:
+                    frame_deadline = now + FRAME_RETRY_BUDGET_SECONDS
+                elif now >= frame_deadline:
+                    raise RuntimeError("Could not read a frame from /dev/video0")
+                time.sleep(FRAME_RETRY_DELAY_SECONDS)
+                continue
+            frame_deadline = None
             resized = cv2.resize(frame, (width, height))
             rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
             interpreter.set_tensor(input_tensor["index"], np.expand_dims(rgb, axis=0))

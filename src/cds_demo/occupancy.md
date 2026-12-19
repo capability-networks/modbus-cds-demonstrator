@@ -22,9 +22,11 @@ map at unit 1:
 | 1 | Minimum person-detection confidence, in thousandths (`500` = 50.0%) | Read and write, 0–1000 |
 
 The threshold starts at 500. A missing occupancy sample or one older than five
-seconds produces a Modbus exception. The detector reads the configured
-threshold for each frame. Only the Modbus service needs an OT network
-connection; it and the detector share the state volume.
+seconds produces a Modbus exception, which the gateway reports as HTTP 503: the
+device answered, so the failure is not the gateway's. The detector reads the
+configured threshold for each frame, tolerates two seconds of unreadable frames
+before giving up, and Compose restarts it if it exits. Only the Modbus service
+needs an OT network connection; it and the detector share the state volume.
 
 Use the same occupancy-policy firmware and Mac credentials as the path test
 below. In the Mac terminal, define `gateway_read` from **Enterprise client**,
@@ -46,8 +48,10 @@ Step into and out of the camera view. Covering the lens still provides valid
 frames; to demonstrate a sensor outage, stop the detector from another Pi
 shell with `docker compose -f src/cds_demo/compose.occupancy.yaml stop detector`.
 The Mac should report unavailable within five seconds plus polling time.
-Use `start detector` to resume. To finish, press Ctrl-C in the Mac and Pi
-terminals and run `docker compose -f src/cds_demo/compose.occupancy.yaml down -v`
+Use `start detector` to resume. The restart policy only revives a detector
+that exits on its own, so an explicitly stopped one stays stopped. To finish,
+press Ctrl-C in the Mac and Pi terminals and run
+`docker compose -f src/cds_demo/compose.occupancy.yaml down -v`
 on the Pi to remove the demo containers and their latest sample.
 
 ## Synthetic path test

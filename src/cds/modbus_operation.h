@@ -61,3 +61,20 @@ struct ModbusReply
         return reinterpret_cast<const uint8_t *>(values);
     }
 };
+
+/// libmodbus reports an exception raised by the OT device as
+/// MODBUS_ENOBASE + the Modbus exception code. The base is repeated here so
+/// compartments that do not compile against libmodbus can classify a result;
+/// modbus_tcp_endpoint.cc asserts that the two agree.
+inline constexpr int ModbusExceptionBase = 112345678;
+
+/// True when a failed result carries a Modbus exception returned by the OT
+/// device. Exception 9 is not defined by Modbus and libmodbus rejects it, so
+/// it is excluded along with the native EMBBADDATA and later codes.
+inline bool modbus_device_exception(int result)
+{
+    return (result <= -(ModbusExceptionBase + 1) &&
+            result >= -(ModbusExceptionBase + 8)) ||
+           result == -(ModbusExceptionBase + 10) ||
+           result == -(ModbusExceptionBase + 11);
+}

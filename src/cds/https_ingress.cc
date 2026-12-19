@@ -220,7 +220,11 @@ namespace
             case -EOPNOTSUPP:
             case -ERANGE: return "422 Unprocessable Content";
             case -ETIMEDOUT: return "504 Gateway Timeout";
-            default: return "502 Bad Gateway";
+            default:
+                // A device exception means the OT endpoint answered us, so
+                // only a transport or protocol failure is a gateway fault.
+                return modbus_device_exception(error) ? "503 Service Unavailable"
+                                                      : "502 Bad Gateway";
         }
     }
 

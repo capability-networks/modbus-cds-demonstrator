@@ -22,6 +22,7 @@ namespace
 {
     constexpr int Unit = GATEWAY_OT_UNIT;
     static_assert(Unit >= 1 && Unit <= 247);
+    static_assert(ModbusExceptionBase == MODBUS_ENOBASE);
     DECLARE_AND_DEFINE_CONNECTION_CAPABILITY(otPeer, GATEWAY_OT_HOST, 502, ConnectionTypeTCP);
 
     // The current libmodbus shim owns one connection and one errno slot.
@@ -125,9 +126,7 @@ namespace
 #ifdef GATEWAY_OT_REPLY_LED
         // A Modbus exception is a device response. Keep the previous fault
         // state until a read or write succeeds.
-        bool deviceException = (result <= -EMBXILFUN && result >= -EMBXMEMPAR) ||
-                               result == -EMBXGPATH || result == -EMBXGTAR;
-        if (!deviceException)
+        if (!modbus_device_exception(result))
         {
             ot_exchange_status(result == 0);
         }

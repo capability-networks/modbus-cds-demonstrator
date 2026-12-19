@@ -6,6 +6,7 @@ services:
       dockerfile: Dockerfile.detector
     image: cn-occupancy-detector
     pull_policy: never
+    restart: unless-stopped
     working_dir: /demo
     command: ["python", "/demo/occupancy_detection.py", "--occupancy-file", "/state/latest", "--confidence-threshold-file", "/state/confidence_threshold"]
     network_mode: none
