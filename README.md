@@ -115,9 +115,26 @@ record without request correlation. Timestamps are milliseconds from the board c
 
 ```text
 ms=9230       level=INFO  tid=9     src=policy_decision          req=7          event=allow fc=3 reg=0 qty=1
-ms=9244       level=INFO  tid=9     src=modbus_shim              req=7          event=ot_complete status=0 elapsed_ms=14
+ms=9244       level=INFO  tid=9     src=modbus_shim              req=7          event=ot_complete status=0 elapsed_ms=14 src_port=32514 mb_tid=1
 ms=9245       level=INFO  tid=9     src=https_ingress            req=7          event=http_response status=200
 ```
+
+For an external OT device, match `src_port` to the gateway's ephemeral TCP
+port in the capture and `mb_tid` to the Modbus/TCP transaction identifier.
+For example, `tcpdump -nn -r ot.pcap 'tcp port 32514 and tcp port 502'`
+selects both directions of that connection. A failed transaction also reports
+the stage (`setup`, `connect`, `send`, `receive_header`, `receive_body` or
+`validate_reply`), the bytes accepted by the local TCP send API and the
+bytes delivered to libmodbus. For example:
+
+```text
+event=ot_complete status=-110 elapsed_ms=501 src_port=32514 mb_tid=1 stage=receive_header tx_bytes=12 rx_bytes=0
+```
+
+Here the gateway submitted a 12-byte request and libmodbus received no reply
+bytes before timeout. The Pi capture can still show that it sent a response.
+A zero port means the local endpoint was unavailable (for example, connect
+failed). A zero transaction ID means this gateway had yet to build its request.
 
 Each record starts with the same six space-separated fields in order:
 `ms`, `level`, `tid`, `src`, `req`, and `event`. Padding between fields aligns the columns. Treat runs of spaces as a single separator

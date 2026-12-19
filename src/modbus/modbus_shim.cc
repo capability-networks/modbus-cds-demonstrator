@@ -20,6 +20,11 @@ namespace
         uint16_t transaction;
         uint64_t deadline;
         bool hasDeadline;
+#ifdef GATEWAY_EVENT_LOG
+        OtStage stage;
+        NetworkConnection traceConnection;
+        uint16_t receivedBytes;
+#endif
     };
 
     BackendData &data(modbus_t *ctx)
@@ -113,6 +118,9 @@ namespace
 
     int check_integrity(modbus_t *ctx, uint8_t *adu, int length)
     {
+#ifdef GATEWAY_EVENT_LOG
+        data(ctx).stage = OtStage::Validate;
+#endif
         if (length < 8 || get_u16(adu + 2) != 0 ||
             get_u16(adu + 4) != length - 6)
         {
@@ -137,12 +145,18 @@ namespace
         {
             return 0;
         }
+#ifdef GATEWAY_EVENT_LOG
+        state.stage = OtStage::Connect;
+#endif
         int result = network_shim_connect(state.peer, ticks(microseconds(ctx->response_timeout)));
         if (result < 0)
         {
             return translate(result);
         }
         state.connection = result;
+#ifdef GATEWAY_EVENT_LOG
+        state.traceConnection = result;
+#endif
         return 0;
     }
 
@@ -177,6 +191,9 @@ namespace
 
     ssize_t send(modbus_t *ctx, const uint8_t *adu, int length)
     {
+#ifdef GATEWAY_EVENT_LOG
+        data(ctx).stage = OtStage::Send;
+#endif
         int result = network_shim_send(data(ctx).connection, adu, length,
                                        ticks(microseconds(ctx->response_timeout)));
         return transport_result(ctx, result);
@@ -191,6 +208,9 @@ namespace
                           const timeval *timeout, int restart, int received)
     {
         auto &state = data(ctx);
+#ifdef GATEWAY_EVENT_LOG
+        state.stage = received < 7 ? OtStage::ReceiveHeader : OtStage::ReceiveBody;
+#endif
         if (received >= 8)
         {
             const uint8_t *header = out - received;
@@ -199,6 +219,9 @@ namespace
                 received + length > aduLength)
             {
                 close(ctx);
+#ifdef GATEWAY_EVENT_LOG
+                state.stage = OtStage::Validate;
+#endif
                 return translate(-EMBBADDATA);
             }
         }
@@ -223,6 +246,14 @@ namespace
             budget = ticks(now < state.deadline ? state.deadline - now : 0);
         }
         int result = network_shim_receive(state.connection, out, length, budget);
+#ifdef GATEWAY_EVENT_LOG
+        if (result > 0)
+        {
+            state.receivedBytes = static_cast<uint16_t>(received + result);
+            // libmodbus may reject a decoded length before its next backend call.
+            state.stage = OtStage::Validate;
+        }
+#endif
         if (result < 0 && received != 0)
         {
             close(ctx);
@@ -299,6 +330,16 @@ modbus_t *modbus_new_cheriot_tcp(ConnectionCapability peer)
     state->peer = peer;
     return ctx;
 }
+
+#ifdef GATEWAY_EVENT_LOG
+OtTrace modbus_cheriot_trace(modbus_t *ctx)
+{
+    auto &state = data(ctx);
+    uint32_t progress = state.traceConnection > 0 ? network_shim_progress(state.traceConnection) : 0;
+    return {state.stage, {static_cast<uint16_t>(progress >> 16), state.transaction},
+            {static_cast<uint16_t>(progress), state.receivedBytes}};
+}
+#endif
 
 int modbus_cheriot_last_error(void)
 {

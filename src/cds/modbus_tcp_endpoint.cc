@@ -54,10 +54,21 @@ namespace
 
     int transact(const ModbusOperation &operation, ModbusReply &response)
     {
+#ifdef GATEWAY_EVENT_LOG
+        uint64_t startCycles = rdcycle64();
+        auto log_result = [&](int result, OtTrace trace) {
+            log_ot_result(operation.requestId, result, (rdcycle64() - startCycles) / (CPU_TIMER_HZ / 1000),
+                          trace.stage, trace.wire, trace.bytes);
+        };
+#endif
         modbus_t *ctx = modbus_new_cheriot_tcp(CONNECTION_CAPABILITY(otPeer));
         if (ctx == nullptr)
         {
-            return last_error();
+            int result = last_error();
+#ifdef GATEWAY_EVENT_LOG
+            log_result(result, {});
+#endif
+            return result;
         }
 
         int rc = modbus_set_slave(ctx, Unit);
@@ -104,6 +115,9 @@ namespace
         }
 
         int result = rc < 0 ? last_error() : (rc == operation.quantity ? 0 : -EBADMSG);
+#ifdef GATEWAY_EVENT_LOG
+        log_result(result, modbus_cheriot_trace(ctx));
+#endif
 #ifdef GATEWAY_MODBUS_TRACE
         ModbusTrace::log("Function {} at {} quantity {} returned {} (status {})",
                          operation.function, operation.start, operation.quantity, rc, result);
@@ -164,13 +178,7 @@ int modbus_ot_execute(const ModbusOperation *input, ModbusReply *reply)
     }
 
     LockGuard guard{transactionLock};
-#ifdef GATEWAY_EVENT_LOG
-    uint64_t startCycles = rdcycle64();
-#endif
     int result = transact(operation, response);
-#ifdef GATEWAY_EVENT_LOG
-    log_ot_result(operation.requestId, result, (rdcycle64() - startCycles) / (CPU_TIMER_HZ / 1000));
-#endif
     if (result != 0)
     {
         return result;

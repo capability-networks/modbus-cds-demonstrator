@@ -249,6 +249,8 @@ allowed_call(["https_ingress", "EnterpriseTCPIP", function]) if {
 allowed_call(["ot_network_start", "OTTCPIP", "network_start"])
 allowed_call(["network_shim", "OTNetAPI", "network_socket_connect_tcp"])
 
+allowed_call(["network_shim", "OTTCPIP", "network_socket_local_port"]) if endpoint == "modbus_shim"
+
 allowed_call(["network_shim", "OTTCPIP", function]) if {
 	function in {"network_start", "network_socket_close",
 		"network_socket_receive_preallocated", "network_socket_send"}
@@ -257,7 +259,7 @@ allowed_call(["network_shim", "OTTCPIP", function]) if {
 allowed_call(["modbus_shim", "network_shim", function]) if {
 	endpoint == "modbus_shim"
 	function in {"network_shim_connect", "network_shim_close", "network_shim_flush",
-		"network_shim_receive", "network_shim_send"}
+		"network_shim_receive", "network_shim_send", "network_shim_progress"}
 }
 
 ethernet_port := {"OTFirewall": "port0", "EnterpriseFirewall": "port1"}

@@ -1410,6 +1410,14 @@ ssize_t network_socket_send_to(Timeout              *timeout,
 	  SocketPermitSend);
 }
 
+int network_socket_local_port(Socket socket)
+{
+    Timeout timeout{0};
+    return with_sealed_socket(&timeout, [](SealedSocket *s) {
+        return static_cast<int>(s->socket->usLocalPort);
+    }, socket, 0);
+}
+
 int network_socket_kind(Socket socket, SocketKind *kind)
 {
 	kind->protocol  = SocketKind::Invalid;

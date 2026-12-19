@@ -330,6 +330,10 @@ NetworkAddress __cheri_compartment(CHERIOT_NET_NETAPI_COMPARTMENT)
                                     Socket               socket,
                                     ConnectionCapability hostCapability);
 
+/// Return the bound port in host byte order, or a negative socket error.
+int __cheri_compartment(CHERIOT_NET_TCPIP_COMPARTMENT)
+  network_socket_local_port(Socket socket);
+
 /**
  * Close a socket.  This must be called with the same malloc capability that
  * was used to allocate the socket.

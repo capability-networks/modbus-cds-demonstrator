@@ -21,6 +21,7 @@ namespace
         uint16_t address;
         uint16_t count;
         uint8_t function;
+        OtTrace ot;
     };
 
     constexpr unsigned Capacity = 64;
@@ -101,10 +102,11 @@ void log_policy(uint32_t request, uint8_t function, uint16_t address, uint16_t c
              .address = address, .count = count, .function = function});
 }
 
-void log_ot_result(uint32_t request, int result, uint32_t elapsedMs)
+void log_ot_result(uint32_t request, int result, uint32_t elapsedMs,
+                   OtStage stage, OtWireIds wire, OtByteCounts bytes)
 {
     enqueue({.event = Event::OtResult, .warning = result != 0, .request = request,
-             .result = result, .elapsed = elapsedMs});
+             .result = result, .elapsed = elapsedMs, .ot = {stage, wire, bytes}});
 }
 
 void log_http_response(uint32_t request, unsigned status)
@@ -125,7 +127,7 @@ void gateway_log_run()
         Record r;
         unsigned lost;
         bool available = take(r, lost);
-        char details[80];
+        char details[160];
         if (lost)
         {
             Record overflow{.warning = true, .thread = thread_id_get(),
@@ -157,10 +159,22 @@ void gateway_log_run()
                          r.result ? "allow" : "deny", r.function, r.address, r.count);
                 break;
             case Event::OtResult:
+            {
                 source = "modbus_shim";
-                snprintf(details, sizeof(details), "event=ot_complete status=%d elapsed_ms=%u",
-                         r.result, r.elapsed);
+                int length = snprintf(details, sizeof(details),
+                                      "event=ot_complete status=%d elapsed_ms=%u src_port=%u mb_tid=%u",
+                                      r.result, r.elapsed, r.ot.wire.port, r.ot.wire.transaction);
+                if (r.warning && length >= 0 && static_cast<size_t>(length) < sizeof(details))
+                {
+                    constexpr const char *Stages[] = {"setup", "connect", "send", "receive_header",
+                                                      "receive_body", "validate_reply"};
+                    unsigned stage = static_cast<unsigned>(r.ot.stage);
+                    snprintf(details + length, sizeof(details) - length, " stage=%s tx_bytes=%u rx_bytes=%u",
+                             stage < sizeof(Stages) / sizeof(*Stages) ? Stages[stage] : "unknown",
+                             r.ot.bytes.sent, r.ot.bytes.received);
+                }
                 break;
+            }
             case Event::HttpResponse:
                 source = "https_ingress";
                 snprintf(details, sizeof(details), "event=http_response status=%d", r.result);
