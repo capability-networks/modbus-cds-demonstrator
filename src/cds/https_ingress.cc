@@ -15,6 +15,7 @@
 using ModbusTrace = ConditionalDebug<true, "HTTPS ingress">;
 #endif
 #include <errno.h>
+#include <platform-time.h>
 #include <randombytes_wrapper.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,13 +28,27 @@ using ModbusTrace = ConditionalDebug<true, "HTTPS ingress">;
 namespace
 {
     uint32_t requestId; // One active HTTPS client at a time.
+    // Set per request: the reply may leave the connection open for another.
+    bool keepAlive;
+    // Set when a read fails, so the peer is known to have gone.
+    bool peerGone;
     constexpr uint16_t HttpsPort = 443;
     constexpr size_t MaxHeaders = 2048;
     constexpr uint16_t PumpSpeedSetpoint = 15;
     constexpr size_t MaxSetpointBody = 64;
     constexpr Ticks RequestBudget = 5 * TICK_RATE_HZ;
+    // A handshake costs seconds on this core, so one connection serves several
+    // requests. Bound it the way the Modbus TCP ingress bounds a session, so a
+    // client cannot hold the single listener indefinitely.
+    constexpr size_t MaxRequestsPerConnection = 32;
+    constexpr uint64_t SessionBudget = uint64_t{30} * CPU_TIMER_HZ;
+    // Closing a socket whose peer has gone can time out repeatedly. Giving up
+    // leaks one socket; spinning means this thread never returns to accept().
+    constexpr int MaxCloseAttempts = 3;
 
-    DECLARE_AND_DEFINE_BIND_CAPABILITY(httpsListener, false, HttpsPort, 1);
+    // Serve one client at a time and leave room for one pending connection
+    // while the network stack finishes releasing the previous socket.
+    DECLARE_AND_DEFINE_BIND_CAPABILITY(httpsListener, false, HttpsPort, 2);
 
     // One connection at a time. Keep crypto state and credentials in this compartment.
     br_ssl_server_context server;
@@ -106,8 +121,31 @@ namespace
                std::string_view{"!#$%&'*+-.^`_|~"}.find(c) != std::string_view::npos;
     }
 
+    /// True when a Connection header's token list asks to close.
+    bool connection_closes(std::string_view value)
+    {
+        while (true)
+        {
+            const auto comma = value.find(',');
+            const auto token = value.substr(0, comma);
+            const auto start = token.find_first_not_of(" \t");
+            if (start != std::string_view::npos &&
+                header_name_is(token.substr(start, token.find_last_not_of(" \t") - start + 1),
+                               "close"))
+            {
+                return true;
+            }
+            if (comma == std::string_view::npos)
+            {
+                return false;
+            }
+            value.remove_prefix(comma + 1);
+        }
+    }
+
     const char *parse_headers(std::string_view headers, size_t &contentLength,
-                              bool &hasLength, std::string_view &contentType)
+                              bool &hasLength, std::string_view &contentType,
+                              bool &closes)
     {
         while (!headers.empty())
         {
@@ -146,6 +184,11 @@ namespace
             if (header_name_is(name, "expect"))
             {
                 return "417 Expectation Failed";
+            }
+            if (header_name_is(name, "connection"))
+            {
+                closes = closes || connection_closes(value);
+                continue;
             }
             if (header_name_is(name, "content-type"))
             {
@@ -198,16 +241,17 @@ namespace
 #endif
         char headers[160];
         int size = snprintf(headers, sizeof(headers),
-                            "HTTP/1.1 %s\r\nContent-Length: %u\r\n%s%s%s%sConnection: close\r\n\r\n",
+                            "HTTP/1.1 %s\r\nContent-Length: %u\r\n%s%s%s%sConnection: %s\r\n\r\n",
                             status, static_cast<unsigned>(length),
                             type ? "Content-Type: " : "", type ? type : "",
-                            type ? "\r\n" : "", extra);
+                            type ? "\r\n" : "", extra,
+                            keepAlive ? "keep-alive" : "close");
+        // serve() owns the single close_notify for the connection.
         if (size > 0 && static_cast<size_t>(size) < sizeof(headers) &&
             br_sslio_write_all(&io, headers, size) == 0 &&
-            (length == 0 || br_sslio_write_all(&io, body, length) == 0) &&
-            br_sslio_flush(&io) == 0)
+            (length == 0 || br_sslio_write_all(&io, body, length) == 0))
         {
-            br_sslio_close(&io);
+            br_sslio_flush(&io);
         }
     }
 
@@ -310,8 +354,12 @@ namespace
         respond(io, "200 OK", "application/json", json, length, "Cache-Control: no-store\r\n");
     }
 
-    void handle_request(br_sslio_context &io)
+    /// Serve one request. Returns true when the connection may be reused.
+    /// mayReuse is false for the last request the session is allowed to serve,
+    /// so the reply advertises close instead of promising another request.
+    bool handle_request(br_sslio_context &io, bool mayReuse)
     {
+        keepAlive = false;
         if (++requestId == 0) ++requestId;
         char request[MaxHeaders];
         size_t used = 0;
@@ -321,7 +369,10 @@ namespace
             int count = br_sslio_read(&io, request + used, sizeof(request) - used);
             if (count <= 0)
             {
-                return;
+                // A client closing between requests ends a kept-alive
+                // connection normally.
+                peerGone = true;
+                return false;
             }
             size_t first = used > 3 ? used - 3 : 0;
             used += count;
@@ -336,8 +387,9 @@ namespace
         }
         if (headerEnd == 0)
         {
+            // Where the next request starts is unknown, so close.
             respond(io, "431 Request Header Fields Too Large");
-            return;
+            return false;
         }
 
         std::string_view headers{request, headerEnd - 2};
@@ -346,22 +398,29 @@ namespace
         headers.remove_prefix(firstLineEnd + 2);
         size_t contentLength = 0;
         bool hasLength = false;
+        bool closes = false;
         std::string_view contentType;
-        if (auto *error = parse_headers(headers, contentLength, hasLength, contentType))
+        if (auto *error =
+              parse_headers(headers, contentLength, hasLength, contentType, closes))
         {
             respond(io, error);
-            return;
+            return false;
         }
+        // Every route below is matched against an exact HTTP/1.1 request line,
+        // so reuse needs only a client that did not ask to close.
+        const bool reusable = mayReuse && !closes;
+        const size_t buffered = used - headerEnd;
 
         if (requestLine == "GET /healthz HTTP/1.1")
         {
             if (contentLength != 0)
             {
                 respond(io, "400 Bad Request");
-                return;
+                return false;
             }
+            keepAlive = reusable && buffered == 0;
             respond(io, "200 OK", "text/plain", "ok\n", 3);
-            return;
+            return keepAlive;
         }
         constexpr std::string_view SetpointTarget =
           "/api/v1/pumps/pump-1/speed-setpoint HTTP/1.1";
@@ -369,65 +428,69 @@ namespace
         const bool setpoint = methodEnd != std::string_view::npos &&
                               requestLine.substr(methodEnd + 1) == SetpointTarget;
         const auto method = requestLine.substr(0, methodEnd);
-        const size_t buffered = used - headerEnd;
         if (setpoint && method == "GET")
         {
             if (contentLength != 0 || buffered != 0)
             {
                 respond(io, "400 Bad Request");
-                return;
+                return false;
             }
+            keepAlive = reusable;
             respond_setpoint(io, false, 0);
-            return;
+            return keepAlive;
         }
         if (setpoint && method != "PUT")
         {
             respond(io, "405 Method Not Allowed", nullptr, nullptr, 0, "Allow: GET, PUT\r\n");
-            return;
+            return false;
         }
         if (!setpoint && requestLine != "POST /modbus HTTP/1.1")
         {
             respond(io, "404 Not Found");
-            return;
+            return false;
         }
         if (!hasLength)
         {
             respond(io, "411 Length Required");
-            return;
+            return false;
         }
         if (contentLength > (setpoint ? MaxSetpointBody : ModbusMaxPduLength))
         {
             respond(io, "413 Content Too Large");
-            return;
+            return false;
         }
 
         if (setpoint && !header_name_is(contentType, "application/json"))
         {
             respond(io, "415 Unsupported Media Type");
-            return;
+            return false;
         }
         if (contentLength == 0 || buffered > contentLength)
         {
+            // Reading past the body would leave the next request misaligned.
             respond(io, "400 Bad Request");
-            return;
+            return false;
         }
         uint8_t pdu[ModbusMaxPduLength];
         memcpy(pdu, request + headerEnd, buffered);
         if (buffered < contentLength &&
             br_sslio_read_all(&io, pdu + buffered, contentLength - buffered) != 0)
         {
-            return;
+            peerGone = true;
+            return false;
         }
+        // The body is fully consumed, so the stream sits at the next request.
+        keepAlive = reusable;
         if (setpoint)
         {
             uint16_t value;
             if (!parse_setpoint({reinterpret_cast<const char *>(pdu), contentLength}, value))
             {
                 respond(io, "400 Bad Request");
-                return;
+                return keepAlive;
             }
             respond_setpoint(io, true, value);
-            return;
+            return keepAlive;
         }
         ModbusReply reply{};
         int result = execute_pdu(pdu, contentLength, reply);
@@ -437,7 +500,7 @@ namespace
             ModbusTrace::log("Modbus request returned {}", result);
 #endif
             respond(io, modbus_failure(result));
-            return;
+            return keepAlive;
         }
 
         size_t length = modbus_encode_reply(reply, pdu);
@@ -447,9 +510,10 @@ namespace
             ModbusTrace::log("Could not encode Modbus reply for function {}", reply.function);
 #endif
             respond(io, "502 Bad Gateway");
-            return;
+            return keepAlive;
         }
         respond(io, "200 OK", "application/octet-stream", pdu, length);
+        return keepAlive;
     }
 
     void serve(Socket socket, const br_ec_private_key *key)
@@ -487,17 +551,49 @@ namespace
         br_sslio_init(&io, &server.eng, receive_record, &transport,
                       send_record, &transport);
 
-        handle_request(io);
+        peerGone = false;
+        const uint64_t sessionDeadline = platform_monotonic_time_read() + SessionBudget;
+        for (size_t served = 0; served < MaxRequestsPerConnection; ++served)
+        {
+            const uint64_t now = platform_monotonic_time_read();
+            if (now >= sessionDeadline)
+            {
+                break;
+            }
+            // One countdown per connection would be spent by the handshake and
+            // the first request, so give each request its own budget.
+            transport.timeout = Timeout{RequestBudget};
+            const auto remaining =
+              static_cast<Ticks>((sessionDeadline - now) / TIMERCYCLES_PER_TICK);
+            if (transport.timeout.remaining > remaining)
+            {
+                transport.timeout.remaining = remaining;
+            }
+            if (!handle_request(io, served + 1 < MaxRequestsPerConnection))
+            {
+                break;
+            }
+        }
+        // A close_notify is a courtesy to a client that is still connected.
+        // Queuing one to a peer that has already gone left the socket
+        // unclosable and wedged this thread, so skip it once a read has failed.
+        if (!peerGone)
+        {
+            transport.timeout = Timeout{TICK_RATE_HZ};
+            br_sslio_close(&io);
+        }
     }
 
     void close_socket(Socket socket)
     {
-        int result;
-        do
+        for (int attempt = 0; attempt < MaxCloseAttempts; ++attempt)
         {
             Timeout timeout{TICK_RATE_HZ};
-            result = network_socket_close(&timeout, MALLOC_CAPABILITY, socket);
-        } while (result == -ETIMEDOUT);
+            if (network_socket_close(&timeout, MALLOC_CAPABILITY, socket) != -ETIMEDOUT)
+            {
+                return;
+            }
+        }
     }
 }
 

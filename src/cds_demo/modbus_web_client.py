@@ -11,6 +11,7 @@ from pathlib import Path
 import socket
 import ssl
 import struct
+import threading
 
 from pymodbus.client import ModbusTcpClient
 from pymodbus.exceptions import ModbusException
@@ -43,28 +44,102 @@ class SonataConnection(HTTPSConnection):
             self.sock = self.tls_context.wrap_socket(raw, server_hostname=self.host)
 
 
-def send_gateway(address, context, request):
-    connection = SonataConnection(address, context)
-    try:
-        connection.request(
+class GatewayConnection:
+    """One reused, mutually authenticated TLS connection to Sonata.
+
+    Sonata completes a full TLS handshake per connection and that dominates
+    request latency, so a session shares one connection and omits
+    ``Connection: close`` to let the gateway keep it alive. The gateway serves
+    one client at a time, so requests are serialised here as well.
+    """
+
+    def __init__(self, address, context):
+        self.address = address
+        self.context = context
+        self.lock = threading.Lock()
+        self.connection = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.close()
+
+    def close(self):
+        with self.lock:
+            self.discard()
+
+    def discard(self):
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
+
+    def exchange(self, method, path, body=None, headers=None):
+        with self.lock:
+            # The gateway bounds the requests it serves per connection, so a
+            # pooled socket it has already closed fails once and is retried on
+            # a fresh one.
+            for attempt in range(2):
+                try:
+                    if self.connection is None:
+                        self.connection = SonataConnection(self.address, self.context)
+                        self.connection.connect()
+                    self.connection.request(method, path, body, headers or {})
+                    response = self.connection.getresponse()
+                    return response.status, response.reason, response.read(254)
+                except (OSError, HTTPException):
+                    self.discard()
+                    if attempt:
+                        raise
+
+    def modbus(self, request):
+        status, reason, payload = self.exchange(
             "POST", "/modbus", request,
-            {"Content-Type": "application/octet-stream", "Connection": "close"},
+            {"Content-Type": "application/octet-stream"},
         )
-        response = connection.getresponse()
-        if response.status == 403:
+        if status == 403:
             raise GatewayDenied("Blocked by the gateway policy (HTTP 403).")
-        if response.status != 200:
-            raise ReadError(f"Sonata returned HTTP {response.status} {response.reason}.")
-        return response.read(254)
-    finally:
-        connection.close()
+        if status != 200:
+            raise ReadError(f"Sonata returned HTTP {status} {reason}.")
+        return payload
+
+    def read_registers(self, start, count):
+        pdu = self.modbus(struct.pack(">BHH", 3, start, count))
+        if len(pdu) != 2 + 2 * count or pdu[:2] != bytes((3, 2 * count)):
+            raise ReadError("Sonata returned an unexpected Modbus response.")
+        return list(struct.unpack(f">{count}H", pdu[2:]))
+
+    def write_register(self, start, value):
+        pdu = struct.pack(">BHH", 6, start, value)
+        if self.modbus(pdu) != pdu:
+            raise ReadError("Sonata returned an unexpected write acknowledgement.")
+
+    def setpoint(self, value=None):
+        if value is None:
+            method, body, headers = "GET", None, {}
+        else:
+            method = "PUT"
+            body = json.dumps({"value": value})
+            headers = {"Content-Type": "application/json"}
+        status, reason, payload = self.exchange(method, PUMP_SETPOINT_PATH, body, headers)
+        if status == 403:
+            raise GatewayDenied("Blocked by the gateway policy (HTTP 403).")
+        if status != 200:
+            raise ReadError(f"Sonata returned HTTP {status} {reason}.")
+        try:
+            result = json.loads(payload[:65])
+        except (ValueError, UnicodeError) as exc:
+            raise ReadError("Sonata returned an invalid setpoint response.") from exc
+        reported = result.get("value") if isinstance(result, dict) else None
+        if (type(reported) is not int or not 0 <= reported <= 65535
+                or (value is not None and reported != value)):
+            raise ReadError("Sonata returned an unexpected setpoint value.")
+        return reported
 
 
 def read_gateway(address, context, start, count):
-    pdu = send_gateway(address, context, struct.pack(">BHH", 3, start, count))
-    if len(pdu) != 2 + 2 * count or pdu[:2] != bytes((3, 2 * count)):
-        raise ReadError("Sonata returned an unexpected Modbus response.")
-    return list(struct.unpack(f">{count}H", pdu[2:]))
+    with GatewayConnection(address, context) as gateway:
+        return gateway.read_registers(start, count)
 
 
 def read_ot(address, port, unit, start, count):
@@ -78,9 +153,8 @@ def read_ot(address, port, unit, start, count):
 
 
 def write_gateway(address, context, start, value):
-    pdu = struct.pack(">BHH", 6, start, value)
-    if send_gateway(address, context, pdu) != pdu:
-        raise ReadError("Sonata returned an unexpected write acknowledgement.")
+    with GatewayConnection(address, context) as gateway:
+        gateway.write_register(start, value)
 
 
 def write_ot(address, port, unit, start, value):
@@ -93,33 +167,11 @@ def write_ot(address, port, unit, start, value):
 
 
 def pump_setpoint(address, context, value=None):
-    connection = SonataConnection(address, context)
-    try:
-        headers = {"Connection": "close"}
-        if value is None:
-            connection.request("GET", PUMP_SETPOINT_PATH, headers=headers)
-        else:
-            headers["Content-Type"] = "application/json"
-            connection.request("PUT", PUMP_SETPOINT_PATH, json.dumps({"value": value}), headers)
-        response = connection.getresponse()
-        if response.status == 403:
-            raise GatewayDenied("Blocked by the gateway policy (HTTP 403).")
-        if response.status != 200:
-            raise ReadError(f"Sonata returned HTTP {response.status} {response.reason}.")
-        try:
-            result = json.loads(response.read(65))
-        except (ValueError, UnicodeError) as exc:
-            raise ReadError("Sonata returned an invalid setpoint response.") from exc
-        reported = result.get("value") if isinstance(result, dict) else None
-        if (type(reported) is not int or not 0 <= reported <= 65535
-                or (value is not None and reported != value)):
-            raise ReadError("Sonata returned an unexpected setpoint value.")
-        return reported
-    finally:
-        connection.close()
+    with GatewayConnection(address, context) as gateway:
+        return gateway.setpoint(value)
 
 
-def operation(config, context, request):
+def operation(config, gateway, request):
     if not isinstance(request, dict):
         raise ValueError("Expected a JSON object.")
     route = request.get("route")
@@ -133,12 +185,15 @@ def operation(config, context, request):
     if route not in ("gateway", "ot"):
         raise ValueError("Select a connection.")
     if route == "gateway":
-        target = (str(config.gateway_ip), context)
-        read, write = read_gateway, write_gateway
+        # Bound methods keep reusing the one authenticated connection.
+        target = ()
+        read, write = gateway.read_registers, gateway.write_register
+        setpoint = gateway.setpoint
         endpoint = f"HTTPS · {config.gateway_ip}:443"
     else:
         target = (str(config.ot_ip), config.ot_port, config.unit)
         read, write = read_ot, write_ot
+        setpoint = None
         endpoint = f"Modbus TCP · {config.ot_ip}:{config.ot_port} · unit {config.unit}"
 
     if demo == "occupancy":
@@ -181,14 +236,14 @@ def operation(config, context, request):
         count = 1 if pump else request.get("count")
         if type(count) is not int or not 1 <= count <= 125 or start + count > 65536:
             raise ValueError("Use a count of 1–125 within the address range.")
-        values = ([pump_setpoint(*target)] if pump and route == "gateway"
+        values = ([setpoint()] if pump and route == "gateway"
                   else read(*target, start, count))
     elif action == "write":
         value = request.get("value")
         if type(value) is not int or not 0 <= value <= 65535:
             raise ValueError("Use a register value between 0 and 65535.")
         if pump and route == "gateway":
-            pump_setpoint(*target, value)
+            setpoint(value)
         else:
             write(*target, start, value)
         values = [value]
@@ -287,8 +342,10 @@ def main():
         parser.error(str(exc))
 
     page = Path(__file__).with_name("modbus_web_client.html").read_bytes()
-    handler = partial(WebClientHandler, execute=partial(operation, config, context), page=page)
-    with ThreadingHTTPServer((str(config.web_bind), config.web_port), handler) as server:
+    gateway = GatewayConnection(str(config.gateway_ip), context)
+    handler = partial(WebClientHandler, execute=partial(operation, config, gateway), page=page)
+    server_address = (str(config.web_bind), config.web_port)
+    with gateway, ThreadingHTTPServer(server_address, handler) as server:
         print(f"Open http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
