@@ -195,6 +195,15 @@ end
 
 local function add_status_thread(threads)
     if gatewayEventLog then
+        -- Print the banner before the application threads (priorities 0–2).
+        -- This thread returns immediately after writing it.
+        table.insert(threads, {
+            compartment = "gateway_log",
+            entry_point = "gateway_log_banner",
+            priority = 3,
+            stack_size = 0x200,
+            trusted_stack_frames = 1,
+        })
         table.insert(threads, {
             compartment = "gateway_log",
             entry_point = "gateway_log_run",

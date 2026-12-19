@@ -113,9 +113,13 @@ void log_http_response(uint32_t request, unsigned status)
              .result = static_cast<int>(status)});
 }
 
-void gateway_log_run()
+void gateway_log_banner()
 {
     write_line(GatewayBanner);
+}
+
+void gateway_log_run()
+{
     while (true)
     {
         Record r;

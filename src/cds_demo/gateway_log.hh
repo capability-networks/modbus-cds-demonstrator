@@ -9,4 +9,5 @@ void __cheri_compartment("gateway_log") log_policy(uint32_t request, uint8_t fun
                                                   uint16_t address, uint16_t count, bool allowed);
 void __cheri_compartment("gateway_log") log_ot_result(uint32_t request, int result, uint32_t elapsedMs);
 void __cheri_compartment("gateway_log") log_http_response(uint32_t request, unsigned status);
+void __cheri_compartment("gateway_log") gateway_log_banner();
 void __cheri_compartment("gateway_log") gateway_log_run();
