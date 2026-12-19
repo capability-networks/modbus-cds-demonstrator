@@ -186,6 +186,21 @@ violations contains sprintf("unexpected gateway call: %v", [edge]) if {
 
 allowed_call(edge) if edge in flow
 
+allowed_call(edge) if edge in {
+    ["policy_decision", "gateway_log", "log_policy"],
+    ["https_ingress", "gateway_log", "log_http_response"],
+    ["modbus_shim", "gateway_log", "log_ot_result"],
+}
+
+allowed_call(edge) if edge in {
+    ["EnterpriseTCPIP", "gateway_status", "enterprise_ipv4_status"],
+    ["OTTCPIP", "gateway_status", "ot_ipv4_status"],
+}
+
+allowed_call(["modbus_shim", "gateway_status", "ot_exchange_status"]) if endpoint == "modbus_shim"
+
+allowed_call(["https_ingress", "gateway_status", "https_listener_status"]) if ingress == "https_ingress"
+
 allowed_call(edge) if {
 	ingress == "modbus_tcp_ingress"
 	edge in framing_ingress_calls
@@ -234,6 +249,8 @@ allowed_call(["https_ingress", "EnterpriseTCPIP", function]) if {
 allowed_call(["ot_network_start", "OTTCPIP", "network_start"])
 allowed_call(["network_shim", "OTNetAPI", "network_socket_connect_tcp"])
 
+allowed_call(["network_shim", "OTTCPIP", "network_socket_local_port"]) if endpoint == "modbus_shim"
+
 allowed_call(["network_shim", "OTTCPIP", function]) if {
 	function in {"network_start", "network_socket_close",
 		"network_socket_receive_preallocated", "network_socket_send"}
@@ -242,7 +259,7 @@ allowed_call(["network_shim", "OTTCPIP", function]) if {
 allowed_call(["modbus_shim", "network_shim", function]) if {
 	endpoint == "modbus_shim"
 	function in {"network_shim_connect", "network_shim_close", "network_shim_flush",
-		"network_shim_receive", "network_shim_send"}
+		"network_shim_receive", "network_shim_send", "network_shim_progress"}
 }
 
 ethernet_port := {"OTFirewall": "port0", "EnterpriseFirewall": "port1"}

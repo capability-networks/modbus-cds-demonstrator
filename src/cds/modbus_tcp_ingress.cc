@@ -128,7 +128,9 @@ namespace
           cheri_bounds_set(pdu, length), CHERI_PERM_LOAD));
         auto *response = static_cast<ModbusReply *>(cheri_permissions_and(
           cheri_bounds_set(&reply, sizeof(reply)), CHERI_PERM_STORE));
-        int result = modbus_parse_and_execute(request, length, response);
+        static uint32_t sequence;
+        if (++sequence == 0) ++sequence;
+        int result = modbus_parse_and_execute(request, length, response, sequence);
         if (result != 0)
         {
             Debug::log("Modbus request returned {}", result);

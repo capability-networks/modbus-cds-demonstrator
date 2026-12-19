@@ -11,11 +11,19 @@ function add_https_ingress(stack, credentials)
                         path.join(bearssl, "inc"), path.join(bearssl, "src"))
         add_defines("BR_INT128=0", "BR_UMUL128=0", "BR_USE_UNIX_TIME=0",
                     'CDS_TLS_CREDENTIALS="' .. credentials .. '"')
+        if get_config("board") == "sonata" then
+            add_defines("GATEWAY_HTTPS_STATUS_LED")
+            add_deps("gateway_status")
+        end
         if has_config("gateway-network-trace") then
             add_defines("GATEWAY_MODBUS_TRACE")
             add_deps("debug")
         end
         add_files(path.join(sourceDir, "https_ingress.cc"))
+        if gatewayEventLog then
+            add_defines("GATEWAY_EVENT_LOG")
+            add_deps("gateway_log")
+        end
         for _, dir in ipairs({"aead", "codec", "ec", "hash", "int", "mac", "rand",
                               "rsa", "ssl", "symcipher", "x509"}) do
             add_files(path.join(bearssl, "src", dir, "*.c"))

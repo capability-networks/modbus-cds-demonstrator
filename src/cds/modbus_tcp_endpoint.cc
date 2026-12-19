@@ -1,5 +1,12 @@
 #include "modbus_ot_endpoint.h"
+#ifdef GATEWAY_EVENT_LOG
+#    include "../cds_demo/gateway_log.hh"
+#    include <thread.h>
+#endif
 
+#ifdef GATEWAY_OT_REPLY_LED
+#    include "../cds_demo/gateway_status.hh"
+#endif
 #include "modbus_buffer.hh"
 #include "../modbus/modbus_shim.h"
 
@@ -47,10 +54,21 @@ namespace
 
     int transact(const ModbusOperation &operation, ModbusReply &response)
     {
+#ifdef GATEWAY_EVENT_LOG
+        uint64_t startCycles = rdcycle64();
+        auto log_result = [&](int result, OtTrace trace) {
+            log_ot_result(operation.requestId, result, (rdcycle64() - startCycles) / (CPU_TIMER_HZ / 1000),
+                          trace.stage, trace.wire, trace.bytes);
+        };
+#endif
         modbus_t *ctx = modbus_new_cheriot_tcp(CONNECTION_CAPABILITY(otPeer));
         if (ctx == nullptr)
         {
-            return last_error();
+            int result = last_error();
+#ifdef GATEWAY_EVENT_LOG
+            log_result(result, {});
+#endif
+            return result;
         }
 
         int rc = modbus_set_slave(ctx, Unit);
@@ -97,9 +115,22 @@ namespace
         }
 
         int result = rc < 0 ? last_error() : (rc == operation.quantity ? 0 : -EBADMSG);
+#ifdef GATEWAY_EVENT_LOG
+        log_result(result, modbus_cheriot_trace(ctx));
+#endif
 #ifdef GATEWAY_MODBUS_TRACE
         ModbusTrace::log("Function {} at {} quantity {} returned {} (status {})",
                          operation.function, operation.start, operation.quantity, rc, result);
+#endif
+#ifdef GATEWAY_OT_REPLY_LED
+        // A Modbus exception is a device response. Keep the previous fault
+        // state until a read or write succeeds.
+        bool deviceException = (result <= -EMBXILFUN && result >= -EMBXMEMPAR) ||
+                               result == -EMBXGPATH || result == -EMBXGTAR;
+        if (!deviceException)
+        {
+            ot_exchange_status(result == 0);
+        }
 #endif
         modbus_free(ctx);
         return result;

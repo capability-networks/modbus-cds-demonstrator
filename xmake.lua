@@ -160,6 +160,68 @@ if sharedEthernet then
         ethernet_dependency = "shared_ethernet",
     }
 end
+option("gateway-event-log")
+    set_default(true)
+    set_showmenu(true)
+    set_description("Queue structured gateway events for the Sonata UART")
+option_end()
+
+gatewayEventLog = get_config("board") == "sonata" and has_config("gateway-event-log")
+if gatewayEventLog then
+    compartment("gateway_log")
+        set_default(false)
+        add_files("src/cds_demo/gateway_log.cc")
+        add_deps("stdio", "freestanding")
+    target_end()
+end
+
+local statusLeds = get_config("board") == "sonata"
+if statusLeds then
+    compartment("gateway_status")
+        set_default(false)
+        add_files("src/cds_demo/gateway_status.cc")
+        if gatewayEventLog then
+            add_defines("GATEWAY_EVENT_LOG")
+            add_deps("gateway_log")
+        end
+    target_end()
+    if sharedEthernet then
+        for _, instance in ipairs({stack, enterpriseStack}) do
+            instance.ipv4_status_include = path.absolute("src/cds_demo")
+            instance.ipv4_status_callback = instance == stack and "ot_ipv4_status" or "enterprise_ipv4_status"
+        end
+    end
+end
+
+local function add_status_thread(threads)
+    if gatewayEventLog then
+        -- Print the banner before the application threads (priorities 0–2).
+        -- This thread returns immediately after writing it.
+        table.insert(threads, {
+            compartment = "gateway_log",
+            entry_point = "gateway_log_banner",
+            priority = 3,
+            stack_size = 0x200,
+            trusted_stack_frames = 1,
+        })
+        table.insert(threads, {
+            compartment = "gateway_log",
+            entry_point = "gateway_log_run",
+            priority = 0,
+            stack_size = 0x600,
+            trusted_stack_frames = 2,
+        })
+    end
+    if statusLeds then
+        table.insert(threads, {
+            compartment = "gateway_status",
+            entry_point = "gateway_status_run",
+            priority = 1,
+            stack_size = 0x400,
+            trusted_stack_frames = 2,
+        })
+    end
+end
 networkStack = stack
 
 local networkEnabled = sharedEthernet or has_config("modbus-network")
@@ -190,11 +252,22 @@ end
 
 compartment("cds_demo")
     add_files("src/cds_demo/main.cc")
-    add_deps("freestanding")
+    if gatewayEventLog then add_defines("GATEWAY_EVENT_LOG") end
+    add_deps("freestanding", "debug")
+    if get_config("board") == "sonata" then
+        local displayDrivers = "third_party/github.com/engdoreis/display_drivers"
+        add_defines("GATEWAY_SONATA_LCD")
+        add_files(path.join(displayDrivers, "core/lcd_base.c"),
+                  path.join(displayDrivers, "core/lucida_console_12pt.c"),
+                  path.join(displayDrivers, "st7735/lcd_st7735.c"))
+        add_includedirs(displayDrivers, path.join(displayDrivers, "core"),
+                        path.join(displayDrivers, "st7735"))
+    end
 
 firmware("modbus_cds_demo")
     set_default(not tcpIngressEnabled)
     add_deps("cds_demo")
+    if statusLeds then add_deps("gateway_status") end
     if networkEnabled then
         add_deps("modbus_shim", "network_shim", stack.firewall, stack.dns, "atomic8", "debug")
         set_policy("build.warning", true)
@@ -217,7 +290,7 @@ firmware("modbus_cds_demo")
                 compartment = "cds_demo",
                 entry_point = "demo_start",
                 priority = 1,
-                stack_size = 0x200,
+                stack_size = get_config("board") == "sonata" and 0x1000 or 0x200,
                 trusted_stack_frames = 1
             }
         }
@@ -269,6 +342,7 @@ firmware("modbus_cds_demo")
                 })
             end
         end
+        add_status_thread(threads)
         target:values_set("threads", threads, {expand = false})
     end)
 
@@ -292,6 +366,7 @@ if tcpIngressEnabled then
     target_end()
 
     firmware(proxyEnabled and "modbus_tcp_proxy_demo" or "modbus_tcp_framing_demo")
+        if statusLeds then add_deps("gateway_status") end
         add_deps("modbus_tcp_ingress", "shared_ethernet",
                  enterpriseStack.firewall, "atomic8", "debug")
         if proxyEnabled then
@@ -361,6 +436,7 @@ if tcpIngressEnabled then
                     trusted_stack_frames = 8,
                 })
             end
+            add_status_thread(threads)
             target:values_set("threads", threads, {expand = false})
         end)
 end

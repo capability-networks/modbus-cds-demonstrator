@@ -12,6 +12,9 @@ extern "C" {
 
 int __cheri_compartment("network_shim")
 network_shim_connect(ConnectionCapability peer, Ticks budget);
+/// Local TCP port (high 16 bits) and bytes accepted for the send (low 16 bits).
+uint32_t __cheri_compartment("network_shim")
+network_shim_progress(NetworkConnection connection);
 int __cheri_compartment("network_shim")
 network_shim_close(NetworkConnection connection, Ticks budget);
 int __cheri_compartment("network_shim")

@@ -1,4 +1,7 @@
 #include "policy_decision.h"
+#ifdef GATEWAY_EVENT_LOG
+#    include "../cds_demo/gateway_log.hh"
+#endif
 
 #ifdef GATEWAY_POLICY_LEDS
 #    include <locks.hh>
@@ -126,6 +129,9 @@ ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
     const auto decision = allowed ? ModbusPolicyDecision::Allow : ModbusPolicyDecision::Deny;
 #ifdef GATEWAY_POLICY_LEDS
     record_status(operation->kind, decision);
+#endif
+#ifdef GATEWAY_EVENT_LOG
+    log_policy(operation->requestId, operation->function, operation->start, operation->quantity, allowed);
 #endif
     return decision;
 }

@@ -17,3 +17,8 @@ int modbus_cheriot_last_error(void);
 #ifdef __cplusplus
 }
 #endif
+
+#if defined(__cplusplus) && defined(GATEWAY_EVENT_LOG)
+#    include "ot_trace.hh"
+OtTrace modbus_cheriot_trace(modbus_t *ctx);
+#endif

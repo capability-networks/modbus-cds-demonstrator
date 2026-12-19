@@ -16,6 +16,9 @@ namespace
     NetworkConnection connectionId;
     uint16_t owner;
     bool retired;
+#ifdef GATEWAY_EVENT_LOG
+    uint16_t localPort, sentBytes;
+#endif
 
     bool owns_connection(NetworkConnection connection)
     {
@@ -87,10 +90,28 @@ int network_shim_connect(ConnectionCapability peer, Ticks budget)
         // NetAPI returns an untagged socket for all connection failures.
         return timeout.may_block() ? -ECONNREFUSED : -ETIMEDOUT;
     }
+#ifdef GATEWAY_EVENT_LOG
+    int port = network_socket_local_port(socket);
+    localPort = port > 0 ? static_cast<uint16_t>(port) : 0;
+    sentBytes = 0;
+#endif
     retired = false;
     owner = thread_id_get();
     return ++connectionId;
 }
+
+#ifdef GATEWAY_EVENT_LOG
+uint32_t network_shim_progress(NetworkConnection connection)
+{
+    LockGuard guard{socketLock};
+    // A failed send or receive may already have retired this socket.
+    if (connection <= 0 || connection != connectionId || owner != thread_id_get())
+    {
+        return 0;
+    }
+    return (static_cast<uint32_t>(localPort) << 16) | sentBytes;
+}
+#endif
 
 int network_shim_close(NetworkConnection connection, Ticks budget)
 {
@@ -154,6 +175,9 @@ int network_shim_send(NetworkConnection connection, const void *data,
             return result == 0 ? -ETIMEDOUT : static_cast<int>(result);
         }
         sent += result;
+#ifdef GATEWAY_EVENT_LOG
+        sentBytes = static_cast<uint16_t>(sent);
+#endif
     }
     return static_cast<int>(sent);
 }

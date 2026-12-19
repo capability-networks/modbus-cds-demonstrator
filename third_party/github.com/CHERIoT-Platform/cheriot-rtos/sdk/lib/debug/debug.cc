@@ -4,6 +4,9 @@
 #include <debug.hh>
 #include <float_to_string_helpers.hh>
 #include <thread.h>
+#ifdef GATEWAY_STRUCTURED_DEBUG
+#    include <gateway_uart_header.hh>
+#endif
 
 using namespace CHERI;
 
@@ -18,12 +21,55 @@ namespace
 	 */
 	struct DebugPrinter final : DebugWriter
 	{
-		/**
-		 * Write a character, delegating to `Output`.
-		 */
-		void write(char c) override
+#ifdef GATEWAY_STRUCTURED_DEBUG
+        bool quoted = false;
+
+        void begin_string()
+        {
+            write('"');
+            quoted = true;
+        }
+
+        void end_string()
+        {
+            quoted = false;
+            write('"');
+        }
+
+        void string_value(const char *value)
+        {
+            begin_string();
+            write(value);
+            end_string();
+        }
+#endif
+
+        /** Write one character to the console. */
+        void write(char c) override
 		{
-			MMIO_CAPABILITY(Uart, uart)->blocking_write(c);
+#ifdef GATEWAY_STRUCTURED_DEBUG
+            if (quoted)
+            {
+                auto *uart = MMIO_CAPABILITY(Uart, uart);
+                auto byte = static_cast<unsigned char>(c);
+                if (c == '"' || c == '\\')
+                {
+                    uart->blocking_write('\\');
+                }
+                else if (byte < 0x20 || byte >= 0x7f)
+                {
+                    constexpr char Hex[] = "0123456789abcdef";
+                    for (char digit : std::string_view{"\\u00"})
+                    {
+                        uart->blocking_write(digit);
+                    }
+                    uart->blocking_write(Hex[byte >> 4]);
+                    uart->blocking_write(Hex[byte & 0xf]);
+                    return;
+                }
+            }
+#endif
+            MMIO_CAPABILITY(Uart, uart)->blocking_write(c);
 		}
 
 		/**
@@ -428,6 +474,18 @@ namespace
 		}
 	};
 
+#ifdef GATEWAY_STRUCTURED_DEBUG
+    // Keep the positional metadata identical to the queued gateway events.
+    void diagnostic_header(DebugPrinter &printer, const char *level,
+                           const char *context, const char *event)
+    {
+        auto ms = static_cast<uint32_t>(rdcycle64() / (CPU_TIMER_HZ / 1000));
+        write_gateway_header([&](char c) { printer.write(c); }, ms, level,
+                             thread_id_get(), context, 0);
+        printer.write("event=");
+        printer.write(event);
+    }
+#endif
 } // namespace
 
 [[cheri::interrupt_state(disabled)]] void
@@ -437,17 +495,20 @@ debug_log_message_write(const char          *context,
                         size_t               messageCount)
 {
 	DebugPrinter printer;
-	printer.write("\x1b[35m");
-	printer.write(context);
-#if 0
-	printer.write(" [Thread ");
-	printer.write(thread_id_get());
-	printer.write("]\033[0m: ");
+#ifdef GATEWAY_STRUCTURED_DEBUG
+    diagnostic_header(printer, "DEBUG", context, "diagnostic");
+    printer.write(" msg=");
+    printer.begin_string();
+    printer.format(format, messages, messageCount);
+    printer.end_string();
+    printer.write("\r\n");
 #else
-	printer.write("\033[0m: ");
+    printer.write("\x1b[35m");
+    printer.write(context);
+    printer.write("\033[0m: ");
+    printer.format(format, messages, messageCount);
+    printer.write("\n");
 #endif
-	printer.format(format, messages, messageCount);
-	printer.write("\n");
 }
 
 [[cheri::interrupt_state(disabled)]] void
@@ -460,6 +521,22 @@ debug_report_failure(const char          *kind,
                      size_t               argumentCount)
 {
 	DebugPrinter printer;
+#ifdef GATEWAY_STRUCTURED_DEBUG
+    diagnostic_header(printer, "ERROR", "sdk", "failure");
+    printer.write(" kind=");
+    printer.string_value(kind);
+    printer.write(" file=");
+    printer.string_value(file);
+    printer.write(" line=");
+    printer.write(line);
+    printer.write(" function=");
+    printer.string_value(function);
+    printer.write(" msg=");
+    printer.begin_string();
+    printer.format(format, arguments, argumentCount);
+    printer.end_string();
+    printer.write("\r\n");
+#else
 	printer.write("\x1b[35m");
 	printer.write(file);
 	printer.write(":");
@@ -471,4 +548,5 @@ debug_report_failure(const char          *kind,
 	printer.write("\x1b[36m\n");
 	printer.format(format, arguments, argumentCount);
 	printer.write("\033[0m\n");
+#endif
 }

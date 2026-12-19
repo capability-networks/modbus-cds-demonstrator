@@ -8,6 +8,9 @@
 #include <FreeRTOS_IP.h>
 #include <FreeRTOS_ND.h>
 
+#ifdef GATEWAY_IPV4_STATUS
+#  include "gateway_status.hh"
+#endif
 #include <debug.hh>
 #include <tcpip-internal.h>
 #include <network_stack_instance.h>
@@ -210,6 +213,12 @@ void vApplicationIPNetworkEventHook_Multi(eIPCallbackEvent_t eNetworkEvent,
 		state.notify_all();
 	};
 	static int ipv6Events = 0;
+#ifdef GATEWAY_IPV4_STATUS
+    if (pxEndPoint == &endpointIPv4)
+    {
+        GATEWAY_IPV4_STATUS(eNetworkEvent == eNetworkUp && pxEndPoint->ipv4_settings.ulIPAddress != 0);
+    }
+#endif
 	if (eNetworkEvent == eNetworkUp)
 	{
 		if (pxEndPoint == &endpointIPv4)
