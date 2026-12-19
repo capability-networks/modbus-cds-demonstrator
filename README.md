@@ -54,7 +54,7 @@ xmake run
 ```
 
 The credential script expects a new output directory. It creates a self-signed
-server certificate for `sonata.test`, a P-384 client certificate and key, and a
+server certificate for `sonata.test`, a P-256 client certificate and key, and a
 private firmware credentials header. The HTTPS image pins the client public key
 and requires its TLS proof of possession before processing any HTTP request.
 Use the matching `client-cert.pem` and `client-key.pem` on the client. The pin
