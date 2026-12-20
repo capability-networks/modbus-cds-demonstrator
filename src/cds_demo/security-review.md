@@ -23,7 +23,7 @@ its VLAN handling are part of the trusted path.
 2. **Medium, fixed in source: HTTPS clients were not authenticated.**
    Previously, `src/cds/https_ingress.cc` accepted `POST /modbus` and setpoint
    requests from any client that could reach the enterprise VLAN. The gateway
-   now requires TLS proof of possession of one pinned P-384 client public key
+   now requires TLS proof of possession of one pinned P-256 client public key
    before parsing HTTP. The demo credential script creates the matching client
    certificate and private key, and the board smoke test checks that a client
    with no certificate cannot complete the handshake. A host BearSSL handshake
@@ -63,3 +63,9 @@ its VLAN handling are part of the trusted path.
 - A loopback BearSSL server using the firmware's TLS setup rejected missing
   and different client keys and accepted the enrolled key. The Sonata board
   and VLAN lab were unavailable, so the board smoke test remains unverified.
+- The client pin was subsequently changed from P-384 to P-256 so that both
+  peers use one curve. The P-256 image was built and flashed, and the enrolled
+  client completes the handshake in 2.15 s, down from 5.57 s, across three
+  consecutive connections. The rejection checks above have not been validly
+  repeated against it: the lab Ethernet link dropped part way through, so
+  missing and different client keys remain unverified on the P-256 build.

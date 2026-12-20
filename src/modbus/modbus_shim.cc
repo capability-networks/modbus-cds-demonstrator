@@ -184,7 +184,10 @@ namespace
     {
         if (result == -ECONNRESET || result == -EBADF)
         {
-            data(ctx).connection = 0;
+            // Close before forgetting the handle. The shim owns one global
+            // socket, so dropping the id alone leaves it live and unretired,
+            // and every later connect then fails with -EBUSY until reset.
+            close(ctx);
         }
         return translate(result);
     }

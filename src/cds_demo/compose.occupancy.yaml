@@ -1,0 +1,31 @@
+name: cn-occupancy-live
+services:
+  detector:
+    build:
+      context: .
+      dockerfile: Dockerfile.detector
+    image: cn-occupancy-detector
+    pull_policy: never
+    restart: unless-stopped
+    working_dir: /demo
+    command: ["python", "/demo/occupancy_detection.py", "--occupancy-file", "/state/latest", "--confidence-threshold-file", "/state/confidence_threshold"]
+    network_mode: none
+    devices:
+      - /dev/video0:/dev/video0
+    device_cgroup_rules:
+      - "c 189:* rmw"
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+      - /sys:/sys:ro
+      - occupancy:/state
+  modbus:
+    build:
+      context: .
+      dockerfile: Dockerfile.occupancy-server
+    command: ["python", "simulated_ot_server.py", "--bind", "0.0.0.0", "--port", "1502", "--occupancy-file", "/state/latest", "--confidence-threshold-file", "/state/confidence_threshold"]
+    volumes:
+      - occupancy:/state
+    ports:
+      - "192.168.10.12:502:1502"
+volumes:
+  occupancy:

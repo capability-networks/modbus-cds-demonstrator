@@ -412,7 +412,7 @@ valid_socket_authority("https_ingress", entry) if {
 	entry.sealing_type.key == "NetworkBindKey"
 	integer_from_hex_string(entry.contents, 0, 2) == 0 # IPv4, zero padding
 	integer_from_hex_string(entry.contents, 2, 2) == 443
-	integer_from_hex_string(entry.contents, 4, 2) == 1 # listener connection limit
+	integer_from_hex_string(entry.contents, 4, 2) == 2 # one served client and one pending connection
 	integer_from_hex_string(entry.contents, 6, 2) == 0
 }
 

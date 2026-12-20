@@ -4,5 +4,13 @@ default = "deny"
 [[allow]]
 operation = "read_holding_registers"
 first_register = 0
-last_register = 0
+last_register = 1
+max_quantity = 2
+
+[[allow]]
+operation = "write_single_register"
+first_register = 1
+last_register = 1
 max_quantity = 1
+min_value = 0
+max_value = 1000

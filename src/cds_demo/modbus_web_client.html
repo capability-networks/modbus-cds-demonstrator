@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sonata control demo</title>
+<title>Cross-domain gateway | Capability Networks</title>
 <style>
   :root {
     color-scheme: dark;
@@ -13,13 +13,25 @@
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; }
-  main { max-width: 52rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 4rem); }
-  header { border-bottom: 1px solid #3c554f; margin-bottom: 2rem; }
-  header p { color: #a9e2cd; font-size: .95rem; margin: 0 0 .6rem; }
-  h1 { font-size: clamp(2rem, 5vw, 3rem); margin: 0 0 1.2rem; line-height: 1.05; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    padding-inline: clamp(1.25rem, 6vw, 6rem);
+    background: radial-gradient(ellipse at 90% 10%, #193c32, transparent 50%), #101d1b;
+  }
+  .site-header, .site-footer { width: 100%; max-width: 72rem; margin-inline: auto; padding-block: 1.5rem; font-size: .9rem; }
+  .site-header { border-bottom: 1px solid #325048; }
+  .site-header a { font-weight: 700; text-decoration: none; }
+  .site-header a:hover { text-decoration: underline; }
+  a { color: #a9f2cf; }
+  .site-header p { color: #aac1ba; margin: .2rem 0 0; }
+  .site-footer { border-top: 1px solid #325048; color: #aac1ba; }
+  main { width: 100%; max-width: 52rem; margin: 0 auto; padding-block: clamp(1.25rem, 4vw, 3rem); flex: 1; }
+  .demo-title { display: flex; align-items: center; gap: 1.25rem; margin-bottom: 1.5rem; }
+  .demo-title img { width: clamp(5rem, 14vw, 7.5rem); height: auto; }
+  .demo-title p { color: #aac1ba; margin: .45rem 0 0; }
+  h1 { font-size: clamp(1.8rem, 5vw, 3rem); margin: 0; line-height: 1.05; letter-spacing: -.04em; }
   h2 { font-size: 1.2rem; margin: 0 0 .75rem; }
-  form { background: #172923; border: 1px solid #3c554f; border-radius: .75rem; padding: 1.2rem; }
+  form { background: #132622; border: 1px solid #325048; border-radius: .75rem; padding: 1.2rem; }
   fieldset { border: 0; padding: 0; margin: 0; }
   legend, label { font-weight: 600; }
   legend { margin-bottom: .55rem; }
@@ -27,39 +39,57 @@
   .routes label, .actions label { display: flex; align-items: center; gap: .35rem; }
   .actions { margin-top: .2rem; }
   fieldset + fieldset { margin-top: 1.2rem; }
+  .demo-panel { margin-top: 1.2rem; }
+  .demo-panel p { color: #aac1ba; line-height: 1.5; }
   .range { margin: 1.25rem 0; }
   .range label { flex: 1 1 11rem; display: grid; gap: .35rem; }
   input[type="number"] {
     color: inherit; background: #101d1b; border: 1px solid #68877d;
     border-radius: .3rem; font: inherit; width: 100%; padding: .55rem .7rem;
   }
-  input[type="radio"] { accent-color: #9ce7cc; }
+  input[type="radio"] { accent-color: #a9f2cf; }
   button {
-    background: #9ce7cc; color: #102b22; font: inherit; font-weight: 700;
+    background: #a9f2cf; color: #101d1b; font: inherit; font-weight: 700;
     border: 0; border-radius: .35rem; padding: .65rem .95rem; cursor: pointer;
   }
   button:disabled { opacity: .7; cursor: wait; }
-  :focus-visible { outline: 2px solid #c4ffeb; outline-offset: 3px; }
-  #status { min-height: 1.5rem; margin: 1rem 0; color: #b7cec5; }
-  #status.error { color: #ffbdb2; }
+  :focus-visible { outline: 2px solid #a9f2cf; outline-offset: 3px; }
+  #status { --accent: #a9f2cf; margin: 1.25rem 0; }
+  #status[data-state] {
+    background: #132622; border-inline-start: .3rem solid var(--accent);
+    border-radius: .25rem; padding: 1rem 1.25rem;
+  }
+  #status[data-state="pending"] { --accent: #aac1ba; }
+  #status[data-state="denied"] { --accent: #f3cb81; }
+  #status[data-state="error"] { --accent: #ffbdb2; }
+  #outcome { color: var(--accent); font-size: clamp(1.5rem, 4vw, 2.4rem); overflow-wrap: anywhere; }
+  #outcome-detail { margin: .4rem 0 0; color: #aac1ba; line-height: 1.5; }
   table { width: 100%; border-collapse: collapse; text-align: left; }
-  th, td { padding: .55rem .65rem; border-bottom: 1px solid #3c554f; }
+  th, td { padding: .55rem .65rem; border-bottom: 1px solid #325048; }
   td { font: 1rem ui-monospace, monospace; }
 </style>
 </head>
 <body>
+<header class="site-header">
+  <a href="https://capabilitynetworks.com/">Capability Networks</a>
+  <p>Control through capability</p>
+</header>
 <main>
-  <header>
-    <p>Sonata Modbus demonstrator</p>
-    <h1>Sonata control demo</h1>
-  </header>
+  <div class="demo-title">
+    <img src="/assets/capability-networks-logo-stacked-words.svg" width="120" height="120" alt="Capability Networks">
+    <div>
+      <h1>Cross-domain gateway</h1>
+      <p>Sonata Modbus demonstrator</p>
+    </div>
+  </div>
 
   <form id="register-form">
     <fieldset>
-      <legend>Resource</legend>
-      <div class="routes">
-        <label><input type="radio" name="resource" value="pump" checked> Pump speed setpoint</label>
-        <label><input type="radio" name="resource" value="registers"> Holding registers</label>
+      <legend>Demo</legend>
+      <div class="routes" role="radiogroup" aria-label="Demo">
+        <label><input type="radio" name="demo" value="occupancy"> Edge AI occupancy</label>
+        <label><input type="radio" name="demo" value="pump" checked> Pump setpoint</label>
+        <label><input type="radio" name="demo" value="raw"> Raw registers</label>
       </div>
     </fieldset>
     <fieldset>
@@ -69,22 +99,67 @@
         <label><input type="radio" name="route" value="ot"> Direct to OT device</label>
       </div>
     </fieldset>
-    <fieldset>
-      <legend>Operation</legend>
+
+    <section id="occupancy-panel" class="demo-panel" hidden aria-labelledby="occupancy-heading">
+      <h2 id="occupancy-heading">Edge AI occupancy</h2>
+      <p>Read the camera-derived result or change the detector’s minimum confidence threshold.</p>
       <div class="actions">
-        <label><input type="radio" name="action" value="read" checked> Read</label>
-        <label><input type="radio" name="action" value="write"> Write</label>
+        <button type="button" data-occupancy-action="read_detection">Read detection</button>
+        <button type="button" data-occupancy-action="read_threshold">Read threshold</button>
       </div>
-    </fieldset>
-    <div class="range">
-      <label>Start address <input type="number" name="start" min="0" max="65535" value="0" required></label>
-      <label>Register count <input type="number" name="count" min="1" max="125" value="2" required></label>
-      <label hidden>New value (decimal) <input type="number" name="value" min="0" max="65535" value="4128" required disabled></label>
-    </div>
-    <button type="submit">Read registers</button>
+      <div class="range">
+        <label>New minimum confidence (%)
+          <input type="number" name="confidence-percent" min="0" max="100" step="0.1" value="50.0" required disabled>
+        </label>
+      </div>
+      <button type="button" data-occupancy-action="write_threshold" disabled>Apply threshold</button>
+    </section>
+
+    <section id="pump-panel" class="demo-panel" aria-labelledby="pump-heading">
+      <h2 id="pump-heading">Pump setpoint</h2>
+      <fieldset>
+        <legend>Operation</legend>
+        <div class="actions">
+          <label><input type="radio" name="pump-action" value="read" checked> Read</label>
+          <label><input type="radio" name="pump-action" value="write"> Write</label>
+        </div>
+      </fieldset>
+      <div class="range">
+        <label hidden>New setpoint (decimal)
+          <input type="number" name="pump-value" min="0" max="65535" value="4128" required disabled>
+        </label>
+      </div>
+      <button type="submit">Read pump setpoint</button>
+    </section>
+
+    <section id="raw-panel" class="demo-panel" hidden aria-labelledby="raw-heading">
+      <h2 id="raw-heading">Raw holding registers</h2>
+      <fieldset>
+        <legend>Operation</legend>
+        <div class="actions">
+          <label><input type="radio" name="raw-action" value="read" checked disabled> Read</label>
+          <label><input type="radio" name="raw-action" value="write" disabled> Write</label>
+        </div>
+      </fieldset>
+      <div class="range">
+        <label>Start address
+          <input type="number" name="start" min="0" max="65535" value="0" required disabled>
+        </label>
+        <label>Register count
+          <input type="number" name="count" min="1" max="125" value="2" required disabled>
+        </label>
+        <label hidden>New value (decimal)
+          <input type="number" name="raw-value" min="0" max="65535" value="0" required disabled>
+        </label>
+      </div>
+      <button type="submit" disabled>Read registers</button>
+    </section>
   </form>
 
-  <p id="status" role="status"></p>
+  <div id="status" role="status" aria-atomic="true">
+    <strong id="outcome"></strong>
+    <p id="outcome-detail"></p>
+  </div>
   <section id="results" hidden aria-labelledby="results-heading">
     <h2 id="results-heading">Register values</h2>
     <table>
@@ -93,75 +168,153 @@
     </table>
   </section>
 </main>
+<footer class="site-footer">
+  Capability Networks · <a href="https://capabilitynetworks.com/about-us/">About us</a> · <a href="https://capabilitynetworks.com/contact-us/">Contact us</a>
+</footer>
 <script>
   const form = document.querySelector("#register-form");
-  const button = form.querySelector("button");
   const statusLine = document.querySelector("#status");
   const results = document.querySelector("#results");
   const table = results.querySelector("tbody");
+  const panels = {
+    occupancy: document.querySelector("#occupancy-panel"),
+    pump: document.querySelector("#pump-panel"),
+    raw: document.querySelector("#raw-panel")
+  };
 
-  function updateOperation() {
-    const writing = form.elements.action.value === "write";
-    const pump = form.elements.resource.value === "pump";
-    form.elements.start.disabled = pump;
-    form.elements.start.closest("label").hidden = pump;
-    form.elements.count.disabled = pump || writing;
-    form.elements.count.closest("label").hidden = pump || writing;
-    form.elements.value.disabled = !writing;
-    form.elements.value.closest("label").hidden = !writing;
-    const resource = pump ? "setpoint" : writing ? "register" : "registers";
-    button.textContent = (writing ? "Write " : "Read ") + resource;
+  function updateMode() {
+    const demo = form.elements.demo.value;
+    for (const [name, panel] of Object.entries(panels)) {
+      const active = name === demo;
+      panel.hidden = !active;
+      for (const control of panel.querySelectorAll("input, button")) {
+        control.disabled = !active;
+      }
+    }
+    updateOperationLabels();
   }
 
-  form.addEventListener("change", (event) => {
-    if (["action", "resource"].includes(event.target.name)) updateOperation();
-  });
-  updateOperation();
+  function updateOperationLabels() {
+    const demo = form.elements.demo.value;
+    if (demo === "pump") {
+      const writing = form.elements["pump-action"].value === "write";
+      const value = form.elements["pump-value"];
+      value.disabled = !writing;
+      value.closest("label").hidden = !writing;
+      form.querySelector("#pump-panel button[type=submit]").textContent =
+        writing ? "Write pump setpoint" : "Read pump setpoint";
+    } else if (demo === "raw") {
+      const writing = form.elements["raw-action"].value === "write";
+      const count = form.elements.count;
+      const value = form.elements["raw-value"];
+      count.disabled = writing;
+      count.closest("label").hidden = writing;
+      value.disabled = !writing;
+      value.closest("label").hidden = !writing;
+      form.querySelector("#raw-panel button[type=submit]").textContent =
+        writing ? "Write register" : "Read registers";
+    }
+  }
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const fields = new FormData(form);
+  function showOutcome(state, title, detail) {
+    statusLine.dataset.state = state;
+    document.querySelector("#outcome").textContent = title;
+    document.querySelector("#outcome-detail").textContent = detail;
+  }
+
+  function showResult(result, routeLabel) {
+    for (const [offset, value] of result.values.entries()) {
+      const row = table.insertRow();
+      for (const text of [result.start + offset, "0x" + value.toString(16).padStart(4, "0"), value]) {
+        row.insertCell().textContent = text;
+      }
+    }
+    showOutcome("success", result.summary, routeLabel + " · " + result.endpoint);
+    results.hidden = false;
+  }
+
+  let latestRequest = 0;
+
+  async function execute(payload, pendingText, button) {
     button.disabled = true;
-    statusLine.className = "";
-    const pump = fields.get("resource") === "pump";
-    statusLine.textContent = button.textContent + "…";
+    const request = ++latestRequest;
+    const routeLabel = payload.route === "gateway" ? "Via Sonata gateway" : "Direct to OT device";
+    showOutcome("pending", pendingText + "…", routeLabel);
     results.hidden = true;
     table.replaceChildren();
-
     try {
       const response = await fetch("/api/registers", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({
-          resource: fields.get("resource"),
-          route: fields.get("route"),
-          action: fields.get("action"),
-          start: Number(fields.get("start")),
-          count: Number(fields.get("count")),
-          value: Number(fields.get("value"))
-        })
+        body: JSON.stringify(payload)
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
-
-      for (const [offset, value] of result.values.entries()) {
-        const row = table.insertRow();
-        for (const text of [result.start + offset, "0x" + value.toString(16).padStart(4, "0"), value]) {
-          row.insertCell().textContent = text;
-        }
+      if (request !== latestRequest) return;
+      if (response.ok) {
+        showResult(result, routeLabel);
+      } else if (result.code === "policy_denied") {
+        const action = payload.action.startsWith("write") ? "Write" : "Read";
+        showOutcome("denied", action + " denied by gateway policy", routeLabel + " · HTTP " + response.status);
+      } else {
+        showOutcome("error", result.error || "Request failed", routeLabel + " · HTTP " + response.status);
       }
-      const summary = pump ? "Pump speed setpoint: " + result.values[0] :
-        result.values.length === 1 ? "1 register" : result.values.length + " registers";
-      statusLine.textContent = result.endpoint + " · " +
-        (result.action === "write" ? "Write acknowledged · " : "") + summary;
-      results.hidden = false;
     } catch (error) {
-      statusLine.className = "error";
-      statusLine.textContent = error.message;
+      if (request === latestRequest) showOutcome("error", "Request failed", routeLabel + " · " + error.message);
     } finally {
       button.disabled = false;
     }
+  }
+
+  form.addEventListener("change", (event) => {
+    if (["demo", "pump-action", "raw-action"].includes(event.target.name)) {
+      if (event.target.name === "demo") updateMode();
+      else updateOperationLabels();
+    }
   });
+
+  form.querySelectorAll("[data-occupancy-action]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const action = button.dataset.occupancyAction;
+      const payload = {
+        demo: "occupancy",
+        route: form.elements.route.value,
+        action
+      };
+      if (action === "write_threshold") {
+        const confidence = form.elements["confidence-percent"];
+        if (!confidence.reportValidity()) return;
+        payload.threshold = Math.round(confidence.valueAsNumber * 10);
+      }
+      const labels = {
+        read_detection: "Reading detection",
+        read_threshold: "Reading confidence threshold",
+        write_threshold: "Updating confidence threshold"
+      };
+      execute(payload, labels[action], button);
+    });
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    const demo = fields.get("demo");
+    const actionName = demo === "pump" ? "pump-action" : "raw-action";
+    const action = fields.get(actionName);
+    const button = form.querySelector(`#${demo}-panel button[type=submit]`);
+    const payload = {
+      demo,
+      route: fields.get("route"),
+      action,
+      value: Number(fields.get(demo === "pump" ? "pump-value" : "raw-value"))
+    };
+    if (demo === "raw") {
+      payload.start = Number(fields.get("start"));
+      payload.count = Number(fields.get("count"));
+    }
+    execute(payload, button.textContent, button);
+  });
+
+  updateMode();
 </script>
 </body>
 </html>

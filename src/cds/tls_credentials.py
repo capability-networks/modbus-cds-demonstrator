@@ -53,11 +53,11 @@ def client_identity(certificate):
     algorithm, offset = der_element(spki, 0, 0x30)
     key, key_end = der_element(spki, offset, 0x03)
     ec_public_key_oid = bytes.fromhex("06072a8648ce3d0201")
-    p384_oid = bytes.fromhex("06052b81040022")
-    if algorithm != ec_public_key_oid + p384_oid or key_end != len(spki):
-        raise ValueError("client certificate must use an EC P-384 key")
-    if len(key) != 98 or key[:2] != b"\x00\x04":
-        raise ValueError("client certificate needs an uncompressed P-384 key")
+    p256_oid = bytes.fromhex("06082a8648ce3d030107")
+    if algorithm != ec_public_key_oid + p256_oid or key_end != len(spki):
+        raise ValueError("client certificate must use an EC P-256 key")
+    if len(key) != 66 or key[:2] != b"\x00\x04":
+        raise ValueError("client certificate needs an uncompressed P-256 key")
     return subject, key[1:]
 
 
@@ -66,7 +66,7 @@ def main():
     parser.add_argument("certificate", help="PEM server certificate")
     parser.add_argument("private_key", help="PEM P-256 private key")
     parser.add_argument("client_certificate", help="PEM client certificate")
-    parser.add_argument("client_private_key", help="PEM P-384 client key")
+    parser.add_argument("client_private_key", help="PEM P-256 client key")
     parser.add_argument("output", type=Path, help="Path to a new C header")
     args = parser.parse_args()
 

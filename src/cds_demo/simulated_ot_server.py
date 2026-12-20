@@ -2,8 +2,17 @@
 """Run the demonstrator's simulated OT register device over Modbus TCP."""
 
 import argparse
+from pathlib import Path
 from struct import pack
 
+from occupancy_state import (
+    MAX_CONFIDENCE_THRESHOLD,
+    publish_confidence_threshold,
+    read_confidence_threshold,
+    read_occupancy,
+)
+
+from pymodbus import pymodbus_apply_logging_config
 from pymodbus.constants import ExcCodes
 from pymodbus.datastore import (
     ModbusDeviceContext,
@@ -38,6 +47,47 @@ def restrict_functions(sending: bool, pdu: ModbusPDU) -> ModbusPDU:
         device_id=pdu.dev_id,
         transaction=pdu.transaction_id,
     )
+
+
+class LiveOccupancyDevice(ModbusDeviceContext):
+    def __init__(self, occupancy_path, confidence_threshold_path):
+        self.occupancy_path = occupancy_path
+        self.confidence_threshold_path = confidence_threshold_path
+
+    def getValues(self, func_code, address, count=1):
+        # PyModbus reads the written value back using function code 6 when it
+        # builds the acknowledgement for a single-register write.
+        if func_code == 6:
+            if address == 1 and count == 1:
+                return [read_confidence_threshold(self.confidence_threshold_path)]
+            return ExcCodes.ILLEGAL_ADDRESS
+        if func_code != 3:
+            return ExcCodes.ILLEGAL_FUNCTION
+        if count == 1 and address == 0:
+            value = read_occupancy(self.occupancy_path)
+            return ExcCodes.DEVICE_BUSY if value is None else [value]
+        if count == 1 and address == 1:
+            return [read_confidence_threshold(self.confidence_threshold_path)]
+        if count == 2 and address == 0:
+            value = read_occupancy(self.occupancy_path)
+            return (
+                ExcCodes.DEVICE_BUSY
+                if value is None
+                else [value, read_confidence_threshold(self.confidence_threshold_path)]
+            )
+        if address < 0 or count < 1:
+            return ExcCodes.ILLEGAL_ADDRESS
+        return ExcCodes.ILLEGAL_ADDRESS
+
+    def setValues(self, func_code, address, values):
+        if func_code != 6:
+            return ExcCodes.ILLEGAL_FUNCTION
+        if address != 1 or len(values) != 1:
+            return ExcCodes.ILLEGAL_ADDRESS
+        value = values[0]
+        if not 0 <= value <= MAX_CONFIDENCE_THRESHOLD:
+            return ExcCodes.ILLEGAL_DATA_VALUE
+        publish_confidence_threshold(self.confidence_threshold_path, value)
 
 
 def proxy_fault_hooks(device):
@@ -76,11 +126,21 @@ def main() -> None:
     parser.add_argument(
         "--proxy-faults", action="store_true", help="inject OT failures for the proxy smoke test"
     )
+    occupancy = parser.add_mutually_exclusive_group()
+    occupancy.add_argument("--occupancy-file", type=Path, help="serve live occupancy from a local sample file")
     parser.add_argument(
+        "--confidence-threshold-file", type=Path,
+        default=Path("/state/confidence_threshold"),
+        help="store the confidence threshold written to holding register 1",
+    )
+    occupancy.add_argument(
         "--occupancy", type=int, choices=(0, 1),
         help="set holding register 0 to a synthetic occupancy value for a path test",
     )
+    parser.add_argument("--debug", action="store_true", help="log Modbus connections and frames")
     args = parser.parse_args()
+    if args.debug:
+        pymodbus_apply_logging_config("DEBUG")
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
     if not 1 <= args.unit <= 247:
@@ -97,6 +157,12 @@ def main() -> None:
         hr=registers,
         ir=ModbusSequentialDataBlock(1, list(range(0x2000, 0x2010))),
     )
+    if args.occupancy_file is not None:
+        if args.proxy_faults:
+            parser.error("--proxy-faults is incompatible with --occupancy-file")
+        device = LiveOccupancyDevice(
+            args.occupancy_file, args.confidence_threshold_file
+        )
     context = ModbusServerContext(devices={args.unit: device}, single=False)
     trace_pdu, trace_packet = proxy_fault_hooks(device) if args.proxy_faults else (restrict_functions, None)
     StartTcpServer(

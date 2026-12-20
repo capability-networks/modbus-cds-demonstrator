@@ -21,8 +21,8 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
     -addext 'subjectAltName=DNS:sonata.test' \
     -keyout "$output_dir/key.pem" -out "$output_dir/cert.pem"
 
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 \
-    -sha384 -nodes -days 30 \
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+    -sha256 -nodes -days 30 \
     -subj '/CN=sonata-demo-client' \
     -addext 'keyUsage=critical,digitalSignature' \
     -addext 'extendedKeyUsage=clientAuth' \
