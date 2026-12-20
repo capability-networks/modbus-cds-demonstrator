@@ -27,9 +27,20 @@ MAX_CONFIDENCE_THRESHOLD = 1000
 class ReadError(Exception):
     """The selected endpoint could not complete the requested operation."""
 
+    #: Status the proxy reports. 502 means the endpoint never gave a usable
+    #: answer; a status the gateway actually returned is forwarded unchanged.
+    status = 502
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        if status is not None:
+            self.status = status
+
 
 class GatewayDenied(ReadError):
     """The gateway policy rejected the operation."""
+
+    status = 403
 
 
 class SonataConnection(HTTPSConnection):
@@ -100,7 +111,7 @@ class GatewayConnection:
         if status == 403:
             raise GatewayDenied("Blocked by the gateway policy (HTTP 403).")
         if status != 200:
-            raise ReadError(f"Sonata returned HTTP {status} {reason}.")
+            raise ReadError(f"Sonata returned HTTP {status} {reason}.", status)
         return payload
 
     def read_registers(self, start, count):
@@ -125,7 +136,7 @@ class GatewayConnection:
         if status == 403:
             raise GatewayDenied("Blocked by the gateway policy (HTTP 403).")
         if status != 200:
-            raise ReadError(f"Sonata returned HTTP {status} {reason}.")
+            raise ReadError(f"Sonata returned HTTP {status} {reason}.", status)
         try:
             result = json.loads(payload[:65])
         except (ValueError, UnicodeError) as exc:
@@ -310,9 +321,11 @@ class WebClientHandler(BaseHTTPRequestHandler):
             result = self.execute(request)
         except ValueError as exc:
             self.send_json(400, {"error": str(exc)})
-        except GatewayDenied as exc:
-            self.send_json(403, {"error": str(exc)})
-        except (ReadError, OSError, HTTPException, ModbusException) as exc:
+        except ReadError as exc:
+            # Carries the gateway's own status, so a 503 or 504 reaches the
+            # browser instead of being flattened into an opaque 502.
+            self.send_json(exc.status, {"error": str(exc)})
+        except (OSError, HTTPException, ModbusException) as exc:
             self.send_json(502, {"error": str(exc)})
         else:
             self.send_json(200, result)
