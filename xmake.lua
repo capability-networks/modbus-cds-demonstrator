@@ -57,6 +57,12 @@ option("gateway-ot-tcp-win-segments")
     set_description("TCP window segment descriptors for the OT stack, 104 bytes each")
 option_end()
 
+option("gateway-ipv6")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Enable IPv6 in the network stacks; this demo is static IPv4 only")
+option_end()
+
 option("gateway-tls-credentials")
     set_default("")
     set_showmenu(true)

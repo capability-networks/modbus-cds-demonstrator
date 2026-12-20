@@ -1,7 +1,9 @@
 local netstackdir = os.scriptdir()
 
 option("IPv6")
-    set_default(false)
+    -- Driven by the repository's lowercase gateway-ipv6 option, because this
+    -- mixed-case name is not accepted on the xmake command line.
+    set_default(has_config("gateway-ipv6"))
     set_showmenu(true)
 option_end()
 
