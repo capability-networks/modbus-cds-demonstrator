@@ -59,7 +59,13 @@
  * preventing us from reallocating the pool.
  */
 #define MAX_SIMULTANEOUS_TCP_CONNECTIONS 6
+/* Overridable per stack. The OT compartment carries one short Modbus exchange
+ * at a time, so it does not need windows sized for six TLS connections. The
+ * firewall client limit stays coupled to MAX_SIMULTANEOUS_TCP_CONNECTIONS
+ * alone, so this can be reduced without touching it. */
+#ifndef ipconfigTCP_WIN_SEG_COUNT
 #define ipconfigTCP_WIN_SEG_COUNT (MAX_SIMULTANEOUS_TCP_CONNECTIONS * 16)
+#endif
 
 /**
  * Enable counting semaphore functionality in the build, as this is necessary

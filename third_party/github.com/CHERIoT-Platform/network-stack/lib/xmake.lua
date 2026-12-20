@@ -1,8 +1,9 @@
 local netstackdir = os.scriptdir()
 
 option("IPv6")
-    set_default(true)
+    set_default(false)
     set_showmenu(true)
+option_end()
 
 rule("cheriot.network-stack.ipv6")
   on_load(function (target)
@@ -64,6 +65,18 @@ function add_network_stack(stack)
     configure_component_debug(stack.tcpip, "DEBUG_TCPIP")
     if stack.static_ipv4 then
       add_defines("CHERIOT_NET_STATIC_IPV4=" .. stack.static_ipv4)
+    end
+    if stack.freertos_tcp_debug then
+      -- FreeRTOS_debug_printf expands to printf, which this compartment does
+      -- not otherwise link against.
+      add_defines("DEBUG_FREERTOS_TCP")
+      add_deps("stdio")
+    end
+    if stack.tcp_win_segments then
+      -- Each descriptor is 104 bytes and the pool is allocated once per stack
+      -- instance, so a stack carrying one small connection at a time does not
+      -- need the six-connection default.
+      add_defines("ipconfigTCP_WIN_SEG_COUNT=" .. stack.tcp_win_segments)
     end
     add_deps(stack.dns)
     if stack.ipv4_status_callback then

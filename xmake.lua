@@ -45,6 +45,18 @@ option("gateway-network-trace")
     set_description("Trace shared Ethernet receive and firewall decisions on UART")
 option_end()
 
+option("gateway-freertos-tcp-debug")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Trace the FreeRTOS+TCP state machine in both network stacks")
+option_end()
+
+option("gateway-ot-tcp-win-segments")
+    set_default(32)
+    set_showmenu(true)
+    set_description("TCP window segment descriptors for the OT stack, 104 bytes each")
+option_end()
+
 option("gateway-tls-credentials")
     set_default("")
     set_showmenu(true)
@@ -115,8 +127,14 @@ option_end()
 local prefix = get_config("modbus-network-prefix") or ""
 local dnsName = get_config("modbus-dns-compartment")
 local networkTrace = has_config("gateway-network-trace")
+local freertosTcpDebug = has_config("gateway-freertos-tcp-debug")
+-- The OT leg carries one serialised Modbus exchange at a time, so it needs far
+-- fewer window descriptors than the enterprise stack's TLS connections. Each
+-- descriptor is 104 bytes and the pool is allocated per stack instance.
+local otTcpWinSegments = tonumber(get_config("gateway-ot-tcp-win-segments")) or 32
 local stack = {
     trace = networkTrace,
+    freertos_tcp_debug = freertosTcpDebug,
     tcpip = prefix .. "TCPIP",
     netapi = prefix .. "NetAPI",
     firewall = prefix .. "Firewall",
@@ -141,6 +159,8 @@ local enterpriseStack
 if sharedEthernet then
     stack = {
         trace = networkTrace,
+        freertos_tcp_debug = freertosTcpDebug,
+        tcp_win_segments = otTcpWinSegments,
         tcpip = "OTTCPIP",
         static_ipv4 = otIPv4,
         netapi = "OTNetAPI",
@@ -151,6 +171,7 @@ if sharedEthernet then
     }
     enterpriseStack = {
         trace = networkTrace,
+        freertos_tcp_debug = freertosTcpDebug,
         tcpip = "EnterpriseTCPIP",
         static_ipv4 = enterpriseIPv4,
         netapi = "EnterpriseNetAPI",
