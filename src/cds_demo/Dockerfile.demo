@@ -4,3 +4,4 @@ WORKDIR /demo
 COPY requirements-ot.txt .
 RUN python -m pip install --no-cache-dir -r requirements-ot.txt
 COPY simulated_ot_server.py modbus_web_client.py modbus_web_client.html ./
+COPY assets/capability-networks-logo-stacked-words.svg ./assets/

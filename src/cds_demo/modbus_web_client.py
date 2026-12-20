@@ -214,7 +214,7 @@ def operation(config, gateway, request):
             value = values[0]
             if value not in (0, 1):
                 raise ReadError("The occupancy register returned a value other than 0 or 1.")
-            summary = "Person detected" if value else "Clear"
+            summary = "Person detected" if value else "No person detected"
         elif action == "read_threshold":
             start = CONFIDENCE_THRESHOLD_REGISTER
             values = read(*target, start, 1)
@@ -226,7 +226,7 @@ def operation(config, gateway, request):
             start = CONFIDENCE_THRESHOLD_REGISTER
             write(*target, start, value)
             values = [value]
-            summary = f"Minimum confidence set to {value / 10:.1f}%"
+            summary = f"Confidence threshold set to {value / 10:g}%"
         else:
             raise ValueError("Select an occupancy operation.")
         return {
@@ -260,10 +260,13 @@ def operation(config, gateway, request):
         values = [value]
     else:
         raise ValueError("Select a register operation.")
-    result_prefix = "Write acknowledged · " if action == "write" else ""
-    summary = result_prefix + (f"Pump speed setpoint: {values[0]}" if pump else (
-        f"{len(values)} register{'s' if len(values) != 1 else ''}"
-    ))
+    if pump:
+        summary = (f"Pump setpoint set to {values[0]}" if action == "write"
+                   else f"Pump setpoint: {values[0]}")
+    elif action == "write":
+        summary = f"Register {start} set to {values[0]}"
+    else:
+        summary = f"{len(values)} register{'s' if len(values) != 1 else ''} read"
     return {
         "demo": demo,
         "action": action,
@@ -292,10 +295,13 @@ class WebClientHandler(BaseHTTPRequestHandler):
         self.send_bytes(status, "application/json", json.dumps(payload).encode())
 
     def do_GET(self):
-        if self.path != "/":
+        if self.path == "/":
+            self.send_bytes(200, "text/html; charset=utf-8", self.page)
+        elif self.path == "/assets/capability-networks-logo-stacked-words.svg":
+            logo = Path(__file__).with_name("assets") / "capability-networks-logo-stacked-words.svg"
+            self.send_bytes(200, "image/svg+xml", logo.read_bytes())
+        else:
             self.send_error(404)
-            return
-        self.send_bytes(200, "text/html; charset=utf-8", self.page)
 
     def do_POST(self):
         if self.path != "/api/registers":
@@ -321,6 +327,8 @@ class WebClientHandler(BaseHTTPRequestHandler):
             result = self.execute(request)
         except ValueError as exc:
             self.send_json(400, {"error": str(exc)})
+        except GatewayDenied as exc:
+            self.send_json(exc.status, {"error": str(exc), "code": "policy_denied"})
         except ReadError as exc:
             # Carries the gateway's own status, so a 503 or 504 reaches the
             # browser instead of being flattened into an opaque 502.

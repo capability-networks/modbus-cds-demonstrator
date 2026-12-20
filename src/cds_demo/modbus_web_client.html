@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sonata control demo</title>
+<title>Cross-domain gateway demos | Capability Networks</title>
 <style>
   :root {
     color-scheme: dark;
@@ -13,13 +13,25 @@
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; }
-  main { max-width: 52rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 4rem); }
-  header { border-bottom: 1px solid #3c554f; margin-bottom: 2rem; }
-  header p { color: #a9e2cd; font-size: .95rem; margin: 0 0 .6rem; }
-  h1 { font-size: clamp(2rem, 5vw, 3rem); margin: 0 0 1.2rem; line-height: 1.05; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    padding-inline: clamp(1.25rem, 6vw, 6rem);
+    background: radial-gradient(ellipse at 90% 10%, #193c32, transparent 50%), #101d1b;
+  }
+  .site-header, .site-footer { width: 100%; max-width: 72rem; margin-inline: auto; padding-block: 1.5rem; font-size: .9rem; }
+  .site-header { border-bottom: 1px solid #325048; }
+  .site-header a { font-weight: 700; text-decoration: none; }
+  .site-header a:hover { text-decoration: underline; }
+  a { color: #a9f2cf; }
+  .site-header p { color: #aac1ba; margin: .2rem 0 0; }
+  .site-footer { border-top: 1px solid #325048; color: #aac1ba; }
+  main { width: 100%; max-width: 52rem; margin: 0 auto; padding-block: clamp(1.25rem, 4vw, 3rem); flex: 1; }
+  .demo-title { display: flex; align-items: center; gap: 1.25rem; margin-bottom: 1.5rem; }
+  .demo-title img { width: clamp(5rem, 14vw, 7.5rem); height: auto; }
+  .demo-title p { color: #aac1ba; margin: 0 0 .5rem; }
+  h1 { font-size: clamp(1.8rem, 5vw, 3rem); margin: 0; line-height: 1.05; letter-spacing: -.04em; }
   h2 { font-size: 1.2rem; margin: 0 0 .75rem; }
-  form { background: #172923; border: 1px solid #3c554f; border-radius: .75rem; padding: 1.2rem; }
+  form { background: #132622; border: 1px solid #325048; border-radius: .75rem; padding: 1.2rem; }
   fieldset { border: 0; padding: 0; margin: 0; }
   legend, label { font-weight: 600; }
   legend { margin-bottom: .55rem; }
@@ -28,33 +40,48 @@
   .actions { margin-top: .2rem; }
   fieldset + fieldset { margin-top: 1.2rem; }
   .demo-panel { margin-top: 1.2rem; }
-  .demo-panel p { color: #b7cec5; line-height: 1.5; }
+  .demo-panel p { color: #aac1ba; line-height: 1.5; }
   .range { margin: 1.25rem 0; }
   .range label { flex: 1 1 11rem; display: grid; gap: .35rem; }
   input[type="number"] {
     color: inherit; background: #101d1b; border: 1px solid #68877d;
     border-radius: .3rem; font: inherit; width: 100%; padding: .55rem .7rem;
   }
-  input[type="radio"] { accent-color: #9ce7cc; }
+  input[type="radio"] { accent-color: #a9f2cf; }
   button {
-    background: #9ce7cc; color: #102b22; font: inherit; font-weight: 700;
+    background: #a9f2cf; color: #101d1b; font: inherit; font-weight: 700;
     border: 0; border-radius: .35rem; padding: .65rem .95rem; cursor: pointer;
   }
   button:disabled { opacity: .7; cursor: wait; }
-  :focus-visible { outline: 2px solid #c4ffeb; outline-offset: 3px; }
-  #status { min-height: 1.5rem; margin: 1rem 0; color: #b7cec5; }
-  #status.error { color: #ffbdb2; }
+  :focus-visible { outline: 2px solid #a9f2cf; outline-offset: 3px; }
+  #status { --accent: #a9f2cf; margin: 1.25rem 0; }
+  #status[data-state] {
+    background: #132622; border-inline-start: .3rem solid var(--accent);
+    border-radius: .25rem; padding: 1rem 1.25rem;
+  }
+  #status[data-state="pending"] { --accent: #aac1ba; }
+  #status[data-state="denied"] { --accent: #f3cb81; }
+  #status[data-state="error"] { --accent: #ffbdb2; }
+  #outcome { color: var(--accent); font-size: clamp(1.5rem, 4vw, 2.4rem); overflow-wrap: anywhere; }
+  #outcome-detail { margin: .4rem 0 0; color: #aac1ba; line-height: 1.5; }
   table { width: 100%; border-collapse: collapse; text-align: left; }
-  th, td { padding: .55rem .65rem; border-bottom: 1px solid #3c554f; }
+  th, td { padding: .55rem .65rem; border-bottom: 1px solid #325048; }
   td { font: 1rem ui-monospace, monospace; }
 </style>
 </head>
 <body>
+<header class="site-header">
+  <a href="https://capabilitynetworks.com/">Capability Networks</a>
+  <p>Control through capability</p>
+</header>
 <main>
-  <header>
-    <p>Sonata Modbus demonstrator</p>
-    <h1>Cross-domain gateway demos</h1>
-  </header>
+  <div class="demo-title">
+    <img src="/assets/capability-networks-logo-stacked-words.svg" width="120" height="120" alt="Capability Networks">
+    <div>
+      <p>Sonata Modbus demonstrator</p>
+      <h1>Cross-domain gateway demos</h1>
+    </div>
+  </div>
 
   <form id="register-form">
     <fieldset>
@@ -129,7 +156,10 @@
     </section>
   </form>
 
-  <p id="status" role="status"></p>
+  <div id="status" role="status" aria-atomic="true">
+    <strong id="outcome"></strong>
+    <p id="outcome-detail"></p>
+  </div>
   <section id="results" hidden aria-labelledby="results-heading">
     <h2 id="results-heading">Register values</h2>
     <table>
@@ -138,6 +168,9 @@
     </table>
   </section>
 </main>
+<footer class="site-footer">
+  Capability Networks · <a href="https://capabilitynetworks.com/about-us/">About us</a> · <a href="https://capabilitynetworks.com/contact-us/">Contact us</a>
+</footer>
 <script>
   const form = document.querySelector("#register-form");
   const statusLine = document.querySelector("#status");
@@ -183,21 +216,30 @@
     }
   }
 
-  function showResult(result) {
+  function showOutcome(state, title, detail) {
+    statusLine.dataset.state = state;
+    document.querySelector("#outcome").textContent = title;
+    document.querySelector("#outcome-detail").textContent = detail;
+  }
+
+  function showResult(result, routeLabel) {
     for (const [offset, value] of result.values.entries()) {
       const row = table.insertRow();
       for (const text of [result.start + offset, "0x" + value.toString(16).padStart(4, "0"), value]) {
         row.insertCell().textContent = text;
       }
     }
-    statusLine.textContent = result.endpoint + " · " + result.summary;
+    showOutcome("success", result.summary, routeLabel + " · " + result.endpoint);
     results.hidden = false;
   }
 
+  let latestRequest = 0;
+
   async function execute(payload, pendingText, button) {
     button.disabled = true;
-    statusLine.className = "";
-    statusLine.textContent = pendingText + "…";
+    const request = ++latestRequest;
+    const routeLabel = payload.route === "gateway" ? "Via Sonata gateway" : "Direct to OT device";
+    showOutcome("pending", pendingText + "…", routeLabel);
     results.hidden = true;
     table.replaceChildren();
     try {
@@ -207,11 +249,17 @@
         body: JSON.stringify(payload)
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
-      showResult(result);
+      if (request !== latestRequest) return;
+      if (response.ok) {
+        showResult(result, routeLabel);
+      } else if (result.code === "policy_denied") {
+        const action = payload.action.startsWith("write") ? "Write" : "Read";
+        showOutcome("denied", action + " denied by gateway policy", routeLabel + " · HTTP " + response.status);
+      } else {
+        showOutcome("error", result.error || "Request failed", routeLabel + " · HTTP " + response.status);
+      }
     } catch (error) {
-      statusLine.className = "error";
-      statusLine.textContent = error.message;
+      if (request === latestRequest) showOutcome("error", "Request failed", routeLabel + " · " + error.message);
     } finally {
       button.disabled = false;
     }
