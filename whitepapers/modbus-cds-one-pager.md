@@ -103,7 +103,7 @@ A maintenance dashboard needs the pump’s commanded speed. A control applicatio
 
 ## The pump demonstrator
 
-A browser client uses mutually authenticated HTTPS to reach a lowRISC Sonata One gateway. The gateway maps the pump request to a Modbus operation on a simulated OT device. The operator can exercise two controls:
+A browser client uses mutually authenticated HTTPS to reach the gateway (protyped using lowRISC's Sonata One). The gateway maps the pump request to a Modbus operation on a simulated OT device. The operator can exercise two controls:
 
 - **Reading the setpoint.** The gateway policy permits reading holding register 15 and returns the commanded setpoint over HTTPS. This reading of data represents a simplified uni-directional data flow (with protocol breaks) between the seperate zones of trust.
 - **Change the setpoint.** The gateway policy permits a single-register write to register 15 with a value in the range 4096 to 4351. A write of 4128 succeeds when the device acknowledges it. A subsequent write of 5000 returns HTTP 403, leaving the setpoint unchanged.
