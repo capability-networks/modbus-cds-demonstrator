@@ -45,7 +45,7 @@ jobs:
         working-directory: src/cds/policy_table
         env:
           CDS_GATEWAY_POLICY: ${{ github.workspace }}/src/cds_demo/policies/occupancy.toml
-        run: cargo kani --harness occupancy_allows_exactly_one_holding_register_read
+        run: cargo kani --harness occupancy_allows_only_defined_reads_and_confidence_writes
 
   policy-fuzz:
     runs-on: ubuntu-24.04
