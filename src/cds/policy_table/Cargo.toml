@@ -6,6 +6,9 @@ edition = "2024"
 [lib]
 crate-type = ["staticlib"]
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
 [build-dependencies]
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
