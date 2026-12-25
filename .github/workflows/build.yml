@@ -46,6 +46,11 @@ jobs:
         env:
           CDS_GATEWAY_POLICY: ${{ github.workspace }}/src/cds_demo/policies/occupancy.toml
         run: cargo kani --harness occupancy_allows_only_defined_reads_and_confidence_writes
+      - name: Prove the pump policy
+        working-directory: src/cds/policy_table
+        env:
+          CDS_GATEWAY_POLICY: ${{ github.workspace }}/src/cds_demo/policies/controlled-writes.toml
+        run: cargo kani --harness pump_allows_only_controlled_modbus_operations
 
   policy-fuzz:
     runs-on: ubuntu-24.04
