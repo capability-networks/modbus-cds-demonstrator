@@ -1,4 +1,4 @@
-use super::{RULES, allows};
+use super::{RULES, Rule, allows};
 
 #[kani::proof]
 #[kani::unwind(5)]
@@ -43,4 +43,68 @@ fn pump_allows_only_controlled_modbus_operations() {
     };
 
     assert_eq!(allows(RULES, function, start, quantity, &values), expected);
+}
+
+fn arbitrary_read_rule() -> Rule {
+    let first = kani::any::<u16>();
+    let last = kani::any::<u16>();
+    let max_quantity = kani::any::<u16>();
+    kani::assume(first <= last);
+    kani::assume((1..=125).contains(&max_quantity));
+    kani::assume(u32::from(max_quantity) <= u32::from(last) - u32::from(first) + 1);
+
+    Rule {
+        function: 3,
+        first,
+        last,
+        max_quantity,
+        values: None,
+    }
+}
+
+fn covers_read(rule: &Rule, start: u16, quantity: u16) -> bool {
+    start >= rule.first
+        && start <= rule.last
+        && quantity > 0
+        && quantity <= rule.max_quantity
+        && u32::from(quantity) <= u32::from(rule.last) - u32::from(start) + 1
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn two_read_rules_allow_exactly_the_reads_one_rule_covers() {
+    let rules = [arbitrary_read_rule(), arbitrary_read_rule()];
+    let function = kani::any::<u8>();
+    let start = kani::any::<u16>();
+    let quantity = kani::any::<u16>();
+
+    let expected = function == 3
+        && (covers_read(&rules[0], start, quantity) || covers_read(&rules[1], start, quantity));
+    assert_eq!(allows(&rules, function, start, quantity, &[]), expected);
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn two_write_rules_require_one_range_to_cover_both_values() {
+    let start = kani::any::<u16>();
+    kani::assume(start < u16::MAX);
+    let ranges = kani::any::<[(u16, u16); 2]>();
+    let rules = ranges.map(|(min, max)| {
+        kani::assume(min <= max);
+        Rule {
+            function: 16,
+            first: start,
+            last: start + 1,
+            max_quantity: 2,
+            values: Some((min, max)),
+        }
+    });
+
+    let values = kani::any::<[u16; 2]>();
+    let lowest = values[0].min(values[1]);
+    let highest = values[0].max(values[1]);
+    let expected = ranges
+        .iter()
+        .any(|&(min, max)| min <= lowest && highest <= max);
+    assert_eq!(allows(&rules, 16, start, 2, &values), expected);
 }

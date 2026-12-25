@@ -51,6 +51,11 @@ jobs:
         env:
           CDS_GATEWAY_POLICY: ${{ github.workspace }}/src/cds_demo/policies/controlled-writes.toml
         run: cargo kani --harness pump_allows_only_controlled_modbus_operations
+      - name: Prove two-rule allow-list semantics
+        working-directory: src/cds/policy_table
+        run: |
+          cargo kani --harness two_read_rules_allow_exactly_the_reads_one_rule_covers
+          cargo kani --harness two_write_rules_require_one_range_to_cover_both_values
 
   policy-fuzz:
     runs-on: ubuntu-24.04
