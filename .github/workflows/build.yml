@@ -30,6 +30,83 @@ jobs:
       - name: Test Rust policy evaluator
         run: cargo test --locked --manifest-path src/cds/policy_table/Cargo.toml
 
+  kani-policy-proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scan: occupancy
+            policy: occupancy
+            harness: occupancy_allows_only_defined_reads_and_confidence_writes
+          - scan: pump
+            policy: controlled-writes
+            harness: pump_allows_only_controlled_modbus_operations
+          - scan: two-rule-reads
+            policy: read-only
+            harness: two_read_rules_allow_exactly_the_reads_one_rule_covers
+          - scan: two-rule-writes
+            policy: read-only
+            harness: two_write_rules_require_one_range_to_cover_both_values
+          - scan: packed-coil-writes
+            policy: read-only
+            harness: packed_coil_write_checks_all_17_requested_bits
+          - scan: packed-coil-writes-up-to-32
+            policy: controlled-writes
+            harness: packed_coil_writes_up_to_32_match_the_requested_bits
+          - scan: single-rule-register-writes
+            policy: controlled-writes
+            harness: single_multiple_register_write_rule_matches_its_specification
+          - scan: empty-table
+            policy: deny-all
+            harness: empty_table_denies_every_request
+          - scan: table-extension
+            policy: deny-all
+            harness: extending_table_allows_exactly_prior_or_new_match
+          - scan: single-rule-reads
+            policy: read-only
+            harness: single_read_rule_matches_only_its_address_space_and_span
+          - scan: single-coil-write
+            policy: controlled-writes
+            harness: single_coil_write_rule_matches_its_specification
+          - scan: single-register-write
+            policy: controlled-writes
+            harness: single_register_write_rule_matches_its_specification
+    name: Kani (${{ matrix.scan }})
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install Kani
+        run: |
+          cargo install --locked kani-verifier --version 0.69.0
+          cargo kani setup
+      - name: Verify policy and generate SARIF
+        env:
+          CDS_GATEWAY_POLICY: ${{ github.workspace }}/src/cds_demo/policies/${{ matrix.policy }}.toml
+          HARNESS: ${{ matrix.harness }}
+        run: |
+          cargo kani -Z stubbing --manifest-path src/cds/policy_table/Cargo.toml \
+            --harness "$HARNESS" --sarif "$RUNNER_TEMP/kani.sarif"
+      - name: Resolve crate-relative source locations
+        if: ${{ !cancelled() }}
+        run: |
+          if test -f "$RUNNER_TEMP/kani.sarif"; then
+            jq 'walk(if type == "object" and (.uri? | type == "string") and
+                  (.uri | startswith("src/")) then .uri |= "src/cds/policy_table/" + .
+                else . end)' "$RUNNER_TEMP/kani.sarif" > kani.sarif
+          fi
+      - name: Upload Kani results to code scanning
+        if: ${{ !cancelled() && hashFiles('kani.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: kani.sarif
+          category: kani/${{ matrix.scan }}
+
   policy-fuzz:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

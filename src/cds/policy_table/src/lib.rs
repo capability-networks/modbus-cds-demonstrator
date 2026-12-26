@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "cheriotrtos", no_std)]
 
 mod evaluator;
+#[cfg(kani)]
+mod proofs;
 use evaluator::{Rule, allows};
 
 include!(concat!(env!("OUT_DIR"), "/policy.rs"));
