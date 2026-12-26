@@ -45,16 +45,16 @@ fn pump_allows_only_controlled_modbus_operations() {
     assert_eq!(allows(RULES, function, start, quantity, &values), expected);
 }
 
-fn arbitrary_read_rule() -> Rule {
+fn arbitrary_register_rule(function: u8, limit: u16) -> Rule {
     let first = kani::any::<u16>();
     let last = kani::any::<u16>();
     let max_quantity = kani::any::<u16>();
     kani::assume(first <= last);
-    kani::assume((1..=125).contains(&max_quantity));
+    kani::assume((1..=limit).contains(&max_quantity));
     kani::assume(u32::from(max_quantity) <= u32::from(last) - u32::from(first) + 1);
 
     Rule {
-        function: 3,
+        function,
         first,
         last,
         max_quantity,
@@ -62,7 +62,7 @@ fn arbitrary_read_rule() -> Rule {
     }
 }
 
-fn covers_read(rule: &Rule, start: u16, quantity: u16) -> bool {
+fn covers_register_span(rule: &Rule, start: u16, quantity: u16) -> bool {
     start >= rule.first
         && start <= rule.last
         && quantity > 0
@@ -73,13 +73,17 @@ fn covers_read(rule: &Rule, start: u16, quantity: u16) -> bool {
 #[kani::proof]
 #[kani::unwind(4)]
 fn two_read_rules_allow_exactly_the_reads_one_rule_covers() {
-    let rules = [arbitrary_read_rule(), arbitrary_read_rule()];
+    let rules = [
+        arbitrary_register_rule(3, 125),
+        arbitrary_register_rule(3, 125),
+    ];
     let function = kani::any::<u8>();
     let start = kani::any::<u16>();
     let quantity = kani::any::<u16>();
 
     let expected = function == 3
-        && (covers_read(&rules[0], start, quantity) || covers_read(&rules[1], start, quantity));
+        && (covers_register_span(&rules[0], start, quantity)
+            || covers_register_span(&rules[1], start, quantity));
     assert_eq!(allows(&rules, function, start, quantity, &[]), expected);
 }
 
@@ -126,4 +130,30 @@ fn packed_coil_write_checks_all_17_requested_bits() {
     let required_word = if required_bit == 1 { u16::MAX } else { 0 };
     let expected = words[0] == required_word && (words[1] & 1) == required_bit;
     assert_eq!(allows(&[rule], 15, 0, 17, &words), expected);
+}
+
+#[kani::proof]
+#[kani::unwind(124)]
+fn single_multiple_register_write_rule_matches_its_specification() {
+    let mut rule = arbitrary_register_rule(16, 123);
+    rule.values = kani::any::<Option<(u16, u16)>>();
+    if let Some((min, max)) = rule.values {
+        kani::assume(min <= max);
+    }
+
+    let function = kani::any::<u8>();
+    let start = kani::any::<u16>();
+    let quantity = kani::any::<u16>();
+    let values = kani::any::<[u16; 123]>();
+
+    let expected = function == 16
+        && covers_register_span(&rule, start, quantity)
+        && rule.values.is_none_or(|(min, max)| {
+            (0..values.len())
+                .all(|i| i >= usize::from(quantity) || (min <= values[i] && values[i] <= max))
+        });
+    assert_eq!(
+        allows(&[rule], function, start, quantity, &values),
+        expected
+    );
 }
