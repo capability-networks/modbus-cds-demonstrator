@@ -33,6 +33,26 @@ jobs:
   occupancy-policy-proof:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scan: occupancy
+            policy: occupancy
+            harness: occupancy_allows_only_defined_reads_and_confidence_writes
+          - scan: pump
+            policy: controlled-writes
+            harness: pump_allows_only_controlled_modbus_operations
+          - scan: two-rule-reads
+            policy: read-only
+            harness: two_read_rules_allow_exactly_the_reads_one_rule_covers
+          - scan: two-rule-writes
+            policy: read-only
+            harness: two_write_rules_require_one_range_to_cover_both_values
+    name: Kani (${{ matrix.scan }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -41,21 +61,27 @@ jobs:
         run: |
           cargo install --locked kani-verifier --version 0.69.0
           cargo kani setup
-      - name: Prove the occupancy policy
-        working-directory: src/cds/policy_table
+      - name: Verify policy and generate SARIF
         env:
-          CDS_GATEWAY_POLICY: ${{ github.workspace }}/src/cds_demo/policies/occupancy.toml
-        run: cargo kani --harness occupancy_allows_only_defined_reads_and_confidence_writes
-      - name: Prove the pump policy
-        working-directory: src/cds/policy_table
-        env:
-          CDS_GATEWAY_POLICY: ${{ github.workspace }}/src/cds_demo/policies/controlled-writes.toml
-        run: cargo kani --harness pump_allows_only_controlled_modbus_operations
-      - name: Prove two-rule allow-list semantics
-        working-directory: src/cds/policy_table
+          CDS_GATEWAY_POLICY: ${{ github.workspace }}/src/cds_demo/policies/${{ matrix.policy }}.toml
+          HARNESS: ${{ matrix.harness }}
         run: |
-          cargo kani --harness two_read_rules_allow_exactly_the_reads_one_rule_covers
-          cargo kani --harness two_write_rules_require_one_range_to_cover_both_values
+          cargo kani --manifest-path src/cds/policy_table/Cargo.toml \
+            --harness "$HARNESS" --sarif "$RUNNER_TEMP/kani.sarif"
+      - name: Resolve crate-relative source locations
+        if: ${{ !cancelled() }}
+        run: |
+          if test -f "$RUNNER_TEMP/kani.sarif"; then
+            jq 'walk(if type == "object" and (.uri? | type == "string") and
+                  (.uri | startswith("src/")) then .uri |= "src/cds/policy_table/" + .
+                else . end)' "$RUNNER_TEMP/kani.sarif" > kani.sarif
+          fi
+      - name: Upload Kani results to code scanning
+        if: ${{ !cancelled() && hashFiles('kani.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: kani.sarif
+          category: kani/${{ matrix.scan }}
 
   policy-fuzz:
     runs-on: ubuntu-24.04
