@@ -64,6 +64,15 @@ jobs:
           - scan: table-extension
             policy: deny-all
             harness: extending_table_allows_exactly_prior_or_new_match
+          - scan: single-rule-reads
+            policy: read-only
+            harness: single_read_rule_matches_only_its_address_space_and_span
+          - scan: single-coil-write
+            policy: controlled-writes
+            harness: single_coil_write_rule_matches_its_specification
+          - scan: single-register-write
+            policy: controlled-writes
+            harness: single_register_write_rule_matches_its_specification
     name: Kani (${{ matrix.scan }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

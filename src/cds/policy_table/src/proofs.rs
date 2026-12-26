@@ -201,3 +201,60 @@ fn extending_table_allows_exactly_prior_or_new_match() {
     let new_match = quantity != 0 && ((outcomes >> previous_len) & 1) != 0;
     assert_eq!(after, before || new_match);
 }
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn single_read_rule_matches_only_its_address_space_and_span() {
+    let read_function = kani::any::<u8>();
+    kani::assume((1..=4).contains(&read_function));
+    let limit = if read_function <= 2 { 2000 } else { 125 };
+    let rule = arbitrary_register_rule(read_function, limit);
+
+    let function = kani::any();
+    let start = kani::any();
+    let quantity = kani::any();
+    let values = kani::any::<[u16; 123]>();
+    let expected = function == read_function && covers_register_span(&rule, start, quantity);
+    assert_eq!(
+        allows(&[rule], function, start, quantity, &values),
+        expected
+    );
+}
+
+fn check_single_write_rule(write_function: u8, value_limit: u16) {
+    let mut rule = arbitrary_register_rule(write_function, 1);
+    rule.values = kani::any::<Option<(u16, u16)>>();
+    if let Some((min, max)) = rule.values {
+        kani::assume(min <= max && max <= value_limit);
+    }
+
+    let function = kani::any();
+    let start = kani::any();
+    let quantity = kani::any();
+    let values = kani::any::<[u16; 123]>();
+    kani::assume(values[0] <= value_limit);
+
+    let expected = function == write_function
+        && quantity == 1
+        && (rule.first..=rule.last).contains(&start)
+        && rule
+            .values
+            .is_none_or(|(min, max)| (min..=max).contains(&values[0]));
+    assert_eq!(
+        allows(&[rule], function, start, quantity, &values),
+        expected
+    );
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn single_coil_write_rule_matches_its_specification() {
+    // The enforcement point checks that a single coil value is zero or one.
+    check_single_write_rule(5, 1);
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn single_register_write_rule_matches_its_specification() {
+    check_single_write_rule(6, u16::MAX);
+}
