@@ -133,6 +133,32 @@ fn packed_coil_write_checks_all_17_requested_bits() {
 }
 
 #[kani::proof]
+#[kani::unwind(33)]
+fn packed_coil_writes_up_to_32_match_the_requested_bits() {
+    let mut rule = arbitrary_register_rule(15, 32);
+    rule.values = kani::any::<Option<(u16, u16)>>();
+    if let Some((min, max)) = rule.values {
+        kani::assume(min <= max && max <= 1);
+    }
+
+    let function = kani::any();
+    let start = kani::any();
+    let quantity = kani::any();
+    let words = kani::any::<[u16; 123]>();
+    let expected = function == 15
+        && covers_register_span(&rule, start, quantity)
+        && rule.values.is_none_or(|(min, max)| {
+            // Coil zero is the low bit of the first word. Widen so a
+            // 32-coil request can form its mask without shift overflow.
+            let packed = u64::from(words[0]) | (u64::from(words[1]) << 16);
+            let mask = (1u64 << quantity) - 1;
+            let requested_bits = packed & mask;
+            (min == 0 || requested_bits == mask) && (max == 1 || requested_bits == 0)
+        });
+    assert_eq!(allows(&[rule], function, start, quantity, &words), expected);
+}
+
+#[kani::proof]
 #[kani::unwind(124)]
 fn single_multiple_register_write_rule_matches_its_specification() {
     let mut rule = arbitrary_register_rule(16, 123);

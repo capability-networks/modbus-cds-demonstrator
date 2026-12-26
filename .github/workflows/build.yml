@@ -55,6 +55,9 @@ jobs:
           - scan: packed-coil-writes
             policy: read-only
             harness: packed_coil_write_checks_all_17_requested_bits
+          - scan: packed-coil-writes-up-to-32
+            policy: controlled-writes
+            harness: packed_coil_writes_up_to_32_match_the_requested_bits
           - scan: single-rule-register-writes
             policy: controlled-writes
             harness: single_multiple_register_write_rule_matches_its_specification
