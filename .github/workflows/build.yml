@@ -58,6 +58,12 @@ jobs:
           - scan: single-rule-register-writes
             policy: controlled-writes
             harness: single_multiple_register_write_rule_matches_its_specification
+          - scan: empty-table
+            policy: deny-all
+            harness: empty_table_denies_every_request
+          - scan: table-extension
+            policy: deny-all
+            harness: extending_table_allows_exactly_prior_or_new_match
     name: Kani (${{ matrix.scan }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -72,7 +78,7 @@ jobs:
           CDS_GATEWAY_POLICY: ${{ github.workspace }}/src/cds_demo/policies/${{ matrix.policy }}.toml
           HARNESS: ${{ matrix.harness }}
         run: |
-          cargo kani --manifest-path src/cds/policy_table/Cargo.toml \
+          cargo kani -Z stubbing --manifest-path src/cds/policy_table/Cargo.toml \
             --harness "$HARNESS" --sarif "$RUNNER_TEMP/kani.sarif"
       - name: Resolve crate-relative source locations
         if: ${{ !cancelled() }}
