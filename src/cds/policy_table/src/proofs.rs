@@ -157,3 +157,47 @@ fn single_multiple_register_write_rule_matches_its_specification() {
         expected
     );
 }
+
+#[kani::proof]
+fn empty_table_denies_every_request() {
+    let values = kani::any::<[u16; 123]>();
+    assert!(!allows(&[], kani::any(), kani::any(), kani::any(), &values));
+}
+
+// For a fixed request, each rule has a single match outcome. Encode an
+// independent outcome for each position to exercise every possible pattern.
+fn symbolic_match_outcome(
+    rule: &Rule,
+    _function: u8,
+    _start: u16,
+    _last: u32,
+    _quantity: u16,
+    _values: &[u16],
+) -> bool {
+    rule.first != 0
+}
+
+#[kani::proof]
+#[kani::stub(super::evaluator::rule_matches, symbolic_match_outcome)]
+#[kani::unwind(65)]
+fn extending_table_allows_exactly_prior_or_new_match() {
+    let outcomes = kani::any::<u64>();
+    let rules: [Rule; 64] = core::array::from_fn(|index| Rule {
+        function: 3,
+        first: ((outcomes >> index) & 1) as u16,
+        last: 15,
+        max_quantity: 1,
+        values: None,
+    });
+    let previous_len = usize::from(kani::any::<u8>());
+    kani::assume(previous_len < rules.len());
+
+    let function = kani::any();
+    let start = kani::any();
+    let quantity = kani::any();
+    let values = kani::any::<[u16; 123]>();
+    let before = allows(&rules[..previous_len], function, start, quantity, &values);
+    let after = allows(&rules[..=previous_len], function, start, quantity, &values);
+    let new_match = quantity != 0 && ((outcomes >> previous_len) & 1) != 0;
+    assert_eq!(after, before || new_match);
+}
