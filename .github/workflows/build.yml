@@ -52,6 +52,9 @@ jobs:
           - scan: two-rule-writes
             policy: read-only
             harness: two_write_rules_require_one_range_to_cover_both_values
+          - scan: packed-coil-writes
+            policy: read-only
+            harness: packed_coil_write_checks_all_17_requested_bits
     name: Kani (${{ matrix.scan }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

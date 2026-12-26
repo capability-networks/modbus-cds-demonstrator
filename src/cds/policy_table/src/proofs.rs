@@ -108,3 +108,22 @@ fn two_write_rules_require_one_range_to_cover_both_values() {
         .any(|&(min, max)| min <= lowest && highest <= max);
     assert_eq!(allows(&rules, 16, start, 2, &values), expected);
 }
+
+#[kani::proof]
+#[kani::unwind(18)]
+fn packed_coil_write_checks_all_17_requested_bits() {
+    let required_bit = u16::from(kani::any::<bool>());
+    let rule = Rule {
+        function: 15,
+        first: 0,
+        last: 16,
+        max_quantity: 17,
+        values: Some((required_bit, required_bit)),
+    };
+    let words = kani::any::<[u16; 2]>();
+
+    // The first word holds 16 coils. Only bit zero of the second word is requested.
+    let required_word = if required_bit == 1 { u16::MAX } else { 0 };
+    let expected = words[0] == required_word && (words[1] & 1) == required_bit;
+    assert_eq!(allows(&[rule], 15, 0, 17, &words), expected);
+}
