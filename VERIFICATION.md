@@ -67,7 +67,9 @@ using a live, full-size `ModbusOperation` with arbitrary contents and a live
 reply buffer. The harness models buffer claims and substitutes stubs for the
 policy and egress compartments.
 
-Each enforcement invocation calls egress at most once. Every such call follows
+Whenever enforcement calls policy, the five operation fields and all 123 payload
+words match the caller’s input at enforcement entry. Each enforcement invocation
+calls egress at most once. Every such call follows
 an `Allow` decision on the same request ID, operation kind, function, starting
 address, quantity and all 123 payload words, even if the caller changes its input
 after the decision. The observation point is the call to egress.

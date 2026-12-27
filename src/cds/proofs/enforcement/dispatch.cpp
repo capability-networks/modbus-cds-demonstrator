@@ -10,8 +10,15 @@ static bool pump_case;
 static bool approved;
 static unsigned decision_calls;
 static unsigned egress_calls;
+static ModbusOperation submitted;
 static ModbusOperation reviewed;
 static ModbusOperation *caller_input;
+
+static bool same_fields(const ModbusOperation &a, const ModbusOperation &b)
+{
+    return a.requestId == b.requestId && a.kind == b.kind && a.function == b.function &&
+           a.start == b.start && a.quantity == b.quantity;
+}
 
 bool proof_claim_succeeds()
 {
@@ -21,6 +28,11 @@ bool proof_claim_succeeds()
 ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *op)
 {
     ++decision_calls;
+    __CPROVER_assert(same_fields(*op, submitted), "decision preserves submitted operation fields");
+    for (size_t i = 0; i < ModbusOperation::MaxWriteRegisters; ++i)
+    {
+        __CPROVER_assert(op->values[i] == submitted.values[i], "decision preserves submitted payload");
+    }
     memcpy(&reviewed, op, sizeof(reviewed));
     approved = nondet_bool();
 
@@ -35,9 +47,7 @@ int modbus_egress_execute(const ModbusOperation *op, ModbusReply *)
     ++egress_calls;
     __CPROVER_assert(decision_calls == 1 && approved, "dispatch requires prior approval");
     __CPROVER_assert(egress_calls == 1, "at most one dispatch per invocation");
-    __CPROVER_assert(op->requestId == reviewed.requestId && op->kind == reviewed.kind &&
-                     op->function == reviewed.function && op->start == reviewed.start &&
-                     op->quantity == reviewed.quantity, "dispatch preserves operation fields");
+    __CPROVER_assert(same_fields(*op, reviewed), "dispatch preserves operation fields");
     for (size_t i = 0; i < ModbusOperation::MaxWriteRegisters; ++i)
     {
         __CPROVER_assert(op->values[i] == reviewed.values[i], "dispatch preserves payload");
@@ -64,6 +74,7 @@ int main()
     {
         __CPROVER_havoc_object(&input);
     }
+    memcpy(&submitted, &input, sizeof(submitted));
     modbus_enforce_operation(&input, &reply);
     if (pump_case)
     {

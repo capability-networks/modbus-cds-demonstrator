@@ -59,6 +59,9 @@ legitimate pump write or scrambles the whole `ModbusOperation` with
 - **No dispatch without approval.** Egress is reached only if the policy was
   consulted exactly once and returned `Allow`.
 - **At most one dispatch.** One call to enforcement invokes the egress stub at most once.
+- **Input-to-decision integrity.** Whenever policy is called, its argument matches
+  a by-value snapshot taken immediately before enforcement entry. This checks all
+  five scalar fields and all 123 payload words for either policy verdict.
 - **Check-and-use consistency.** The operation reaching egress is identical, in
   all five scalar fields and all 123 `values[]` words, to the one the decider
   approved — even though the caller's buffer is scrambled in between. This is the
@@ -67,8 +70,8 @@ legitimate pump write or scrambles the whole `ModbusOperation` with
 - **Liveness for a legitimate request.** With successful buffer claims, the concrete pump write survives
   `valid_shape`, reaches the policy, and dispatches exactly when approved, so the
   gate is not vacuously closed.
-- **The loop bound is sufficient.** `--unwinding-assertions` yields exactly one
-  unwinding property and it passes, so the result is not an artefact of
+- **The loop bound is sufficient.** `--unwinding-assertions` checks that all
+  loops are fully unwound, so the result is not an artefact of
   truncating a loop.
 
 ### Return codes for the pump write
@@ -116,8 +119,10 @@ rm -rf /tmp/cbmc-mutant
 ```
 
 That mutant dispatches the caller's buffer instead of the approved snapshot. It
-must fail with `2 of 327 failed`, violating `dispatch preserves operation fields`
-and `dispatch preserves payload`. Verified 2026-12-26.
+must fail, violating `dispatch preserves operation fields`
+and `dispatch preserves payload`. To test the earlier handoff, change
+`operation.start` after shape validation but before the decision call in a
+temporary copy. Expect `decision preserves submitted operation fields` to fail.
 
 ## What the proof does not establish
 
