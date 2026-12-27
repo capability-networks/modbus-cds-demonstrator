@@ -53,19 +53,18 @@ legitimate pump write or scrambles the whole `ModbusOperation` with
 `__CPROVER_havoc_object`, and the policy stub scrambles the caller's buffer again
 *after* deciding. Over all of that:
 
-- **Memory safety on arbitrary input.** With `--bounds-check --pointer-check`,
-  the 180 dereference checks and 3 array-bounds checks in `valid_shape` hold for
-  any PDU. A malformed or hostile request cannot drive the enforcement point out
-  of bounds.
+- **Enforcement memory accesses.** CBMC checks pointer dereferences and array
+  bounds with arbitrary contents in a live, full-size operation object and a
+  live reply buffer. The harness starts after wire decoding.
 - **No dispatch without approval.** Egress is reached only if the policy was
   consulted exactly once and returned `Allow`.
-- **At most one dispatch.** No operation executes twice.
+- **At most one dispatch.** One call to enforcement invokes the egress stub at most once.
 - **Check-and-use consistency.** The operation reaching egress is identical, in
   all five scalar fields and all 123 `values[]` words, to the one the decider
   approved — even though the caller's buffer is scrambled in between. This is the
   TOCTOU property, and it holds because enforcement copies into a private stack
   object before validating and passes that copy to both neighbours.
-- **Liveness for a legitimate request.** The concrete pump write survives
+- **Liveness for a legitimate request.** With successful buffer claims, the concrete pump write survives
   `valid_shape`, reaches the policy, and dispatches exactly when approved, so the
   gate is not vacuously closed.
 - **The loop bound is sufficient.** `--unwinding-assertions` yields exactly one

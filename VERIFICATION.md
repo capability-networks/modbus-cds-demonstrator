@@ -62,20 +62,22 @@ cover:** the C++ that calls it, or the FFI boundary between them.
 
 ### Enforcement mediation
 
-CBMC over `src/cds/policy_enforcement.cc`, with both neighbouring compartments
-stubbed. Proves memory safety for an arbitrarily scrambled `ModbusOperation`,
-that nothing reaches egress without a prior `Allow`, that nothing executes twice,
-and that the operation dispatched is byte-identical to the one approved even
-though the caller's buffer is mutated in between. See
-[src/cds/proofs/README.md](src/cds/proofs/README.md), which also records how to
-mutation-test the harness and the CBMC frontend workarounds the source carries.
-A second harness checks the return code and dispatch count for valid and malformed
-pump writes, across buffer-claim failures, both policy verdicts and every egress result.
+CBMC checks pointer accesses and array bounds in `src/cds/policy_enforcement.cc`
+using a live, full-size `ModbusOperation` with arbitrary contents and a live
+reply buffer. The harness models buffer claims and substitutes stubs for the
+policy and egress compartments.
 
-**Covers:** the enforcement point as a gatekeeper. **Does not cover:** whether
-the policy is correct (stubbed to `nondet_bool()`), CHERI capability narrowing
-(the builtins are identity macros), egress behaviour, the function's return-code
-classification for operations other than the modelled pump writes, liveness for seven of the eight operation kinds, and concurrency.
+Each enforcement invocation calls egress at most once. Every such call follows
+an `Allow` decision on the same request ID, operation kind, function, starting
+address, quantity and all 123 payload words, even if the caller changes its input
+after the decision. The observation point is the call to egress.
+
+A second harness checks the return code and dispatch count for a pump write to
+register 15 and its malformed two-register variant, across buffer-claim failures,
+both policy verdicts and every integer egress result. The proof assumes the
+CHERI capability operations behave as modelled. Policy correctness, concurrent
+execution, OT device behaviour and liveness for other operation kinds require
+separate evidence. [Harness details and mutation checks](src/cds/proofs/README.md)
 
 ### Fuzzing and tests
 
@@ -96,10 +98,10 @@ These are the residual gaps. Stating them plainly is the reason this file exists
   against its own model of an operation. Nothing proves the two models agree on
   the representation crossing the compartment boundary. This is the largest
   unverified surface in the request path.
-- **The parser.** `valid_shape` is proven safe for *any* input, which is why a
-  parser bug cannot cause memory unsafety downstream — but nothing proves the
-  parser classifies PDUs correctly in the first place. A misclassification
-  becomes a wrong-but-safe decision.
+- **The parser.** The enforcement harness starts at the parser's output. Whether
+  the parser safely decodes a wire PDU and produces the intended operation is a
+  separate verification question. A well-formed operation can still represent
+  the wrong register or function.
 - **Capability enforcement at runtime.** The Rego audit proves the authority
   *graph*. It does not prove the hardware confines a compartment to it; that rests
   on CHERIoT's own correctness.
