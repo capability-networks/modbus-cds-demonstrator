@@ -107,6 +107,49 @@ jobs:
           sarif_file: kani.sarif
           category: kani/${{ matrix.scan }}
 
+  # CBMC emits no SARIF, and cbmc-viewer 3.12 offers none either, so this job
+  # uploads the raw log rather than feeding code scanning the way Kani does.
+  # Exit status distinguishes a proof that failed from a proof that never ran:
+  # 6 is a conversion error, meaning no property was checked at all.
+  cbmc-enforcement-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    name: CBMC (enforcement)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install CBMC
+        env:
+          CBMC_VERSION: 6.11.0
+        run: |
+          set -eu
+          url="https://github.com/diffblue/cbmc/releases/download/cbmc-$CBMC_VERSION/ubuntu-24.04-cbmc-$CBMC_VERSION-Linux.deb"
+          curl -fsSL -o "$RUNNER_TEMP/cbmc.deb" "$url"
+          sudo apt-get install -y "$RUNNER_TEMP/cbmc.deb"
+          cbmc --version
+      - name: Prove the policy enforcement point
+        shell: bash
+        run: |
+          set -u
+          status=0
+          sh src/cds/proofs/enforcement/run.sh > "$RUNNER_TEMP/cbmc.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/cbmc.log"
+          case "$status" in
+            0)  echo "CBMC reported verification successful." ;;
+            6)  echo "::error::CBMC conversion error: the harness or firmware source did not compile, so no property was checked." ;;
+            10) echo "::error::CBMC verification failed: at least one property was violated." ;;
+            *)  echo "::error::CBMC exited with unexpected status $status." ;;
+          esac
+          exit "$status"
+      - name: Upload CBMC output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cbmc-enforcement-log
+          path: ${{ runner.temp }}/cbmc.log
+          if-no-files-found: ignore
+
   policy-fuzz:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
