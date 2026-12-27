@@ -69,11 +69,13 @@ and that the operation dispatched is byte-identical to the one approved even
 though the caller's buffer is mutated in between. See
 [src/cds/proofs/README.md](src/cds/proofs/README.md), which also records how to
 mutation-test the harness and the CBMC frontend workarounds the source carries.
+A second harness checks the return code and dispatch count for valid and malformed
+pump writes, across buffer-claim failures, both policy verdicts and every egress result.
 
 **Covers:** the enforcement point as a gatekeeper. **Does not cover:** whether
 the policy is correct (stubbed to `nondet_bool()`), CHERI capability narrowing
 (the builtins are identity macros), egress behaviour, the function's return-code
-classification, liveness for seven of the eight operation kinds, and concurrency.
+classification for operations other than the modelled pump writes, liveness for seven of the eight operation kinds, and concurrency.
 
 ### Fuzzing and tests
 

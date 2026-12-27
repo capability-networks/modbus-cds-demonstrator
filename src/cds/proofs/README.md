@@ -25,8 +25,7 @@ counterexamples:
 sh src/cds/proofs/enforcement/run.sh --trace
 ```
 
-A passing run ends with `VERIFICATION SUCCESSFUL` and reports **0 of 327
-properties failed**. Exit status is 0 on success, 6 on a conversion error and
+The runner checks each harness separately. Both must report `VERIFICATION SUCCESSFUL`. Exit status is 0 on success, 6 on a conversion error and
 10 on a verification failure.
 
 ## Layout
@@ -34,7 +33,8 @@ properties failed**. Exit status is 0 on success, 6 on a conversion error and
 ```
 enforcement/
   run.sh          cbmc invocation: flags, include order, sources
-  dispatch.cpp    harness main() plus stubs for both neighbouring compartments
+  dispatch.cpp    approval and dispatch integrity harness
+  return_code.cpp return codes and call counts for a pump write
   shim/           headers that replace the firmware's, for the proof build only
     compartment.h       defines __cheri_compartment() away
     modbus_buffer.hh    models modbus_claim_buffer and the CHERI builtins
@@ -71,6 +71,24 @@ legitimate pump write or scrambles the whole `ModbusOperation` with
 - **The loop bound is sufficient.** `--unwinding-assertions` yields exactly one
   unwinding property and it passes, so the result is not an artefact of
   truncating a loop.
+
+### Return codes for the pump write
+
+`return_code.cpp` varies the three claim outcomes, the policy verdict and the
+entire integer egress result independently. It checks register 15 with value
+4128 using both the valid single-register quantity and a malformed quantity of
+two. The first applicable row determines the outcome.
+
+| Stage | Return | Dispatches |
+| --- | --- | --- |
+| Input claim fails | `-EINVAL` | 0 |
+| Malformed quantity | `-EBADMSG` | 0 |
+| Policy denies | `-EACCES` | 0 |
+| Pre-dispatch reply claim fails | `-EINVAL` | 0 |
+| Egress returns `-EBADMSG` | `-EPROTO` | 1 |
+| Egress returns any other nonzero result | Original result | 1 |
+| Egress succeeds and final reply claim fails | `-EINVAL` | 1 |
+| All stages succeed | 0 | 1 |
 
 ### Do not read the property count as coverage
 
@@ -114,9 +132,7 @@ and `dispatch preserves payload`. Verified 2026-12-26.
   through the pointer on hardware; it is assumed here, not checked.
 - **Egress behaviour.** The stub returns a symbolic integer, so the
   single-dispatch check covers success and every error code. Device behaviour
-  and the correctness of the returned error mapping remain outside this proof.
-- **The return code.** `main()` discards it, so the
-  `-EINVAL`/`-EBADMSG`/`-EACCES` classification is unasserted.
+  remains outside both harnesses.
 - **Seven of the eight operation kinds' liveness.** Only `WriteSingleRegister` is
   shown to pass `valid_shape`. A regression wrongly rejecting, say, a 17-coil
   `WriteMultipleCoils` would not be caught.
