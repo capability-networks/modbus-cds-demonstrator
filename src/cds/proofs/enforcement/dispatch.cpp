@@ -5,6 +5,7 @@
 #include <string.h>
 
 extern "C" bool nondet_bool();
+extern "C" int nondet_int();
 static bool pump_case;
 static bool approved;
 static unsigned decision_calls;
@@ -41,7 +42,7 @@ int modbus_egress_execute(const ModbusOperation *op, ModbusReply *)
     {
         __CPROVER_assert(op->values[i] == reviewed.values[i], "dispatch preserves payload");
     }
-    return 0;
+    return nondet_int();
 }
 
 int main()

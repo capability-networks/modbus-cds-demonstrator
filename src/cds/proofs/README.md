@@ -112,8 +112,9 @@ and `dispatch preserves payload`. Verified 2026-12-26.
   copy, not that the capability handed to the decider is genuinely load-only and
   exactly bounded. That narrowing is what stops a compromised decider writing back
   through the pointer on hardware; it is assumed here, not checked.
-- **Egress behaviour.** The stub always returns 0, so the
-  `result == -EBADMSG ? -EPROTO : result` mapping never executes.
+- **Egress behaviour.** The stub returns a symbolic integer, so the
+  single-dispatch check covers success and every error code. Device behaviour
+  and the correctness of the returned error mapping remain outside this proof.
 - **The return code.** `main()` discards it, so the
   `-EINVAL`/`-EBADMSG`/`-EACCES` classification is unasserted.
 - **Seven of the eight operation kinds' liveness.** Only `WriteSingleRegister` is
