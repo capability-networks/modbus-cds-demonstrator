@@ -25,7 +25,7 @@ counterexamples:
 sh src/cds/proofs/enforcement/run.sh --trace
 ```
 
-The runner checks each harness separately. Both must report `VERIFICATION SUCCESSFUL`. Exit status is 0 on success, 6 on a conversion error and
+The runner checks each harness separately. Each must report `VERIFICATION SUCCESSFUL`. Exit status is 0 on success, 6 on a conversion error and
 10 on a verification failure.
 
 ## Layout
@@ -33,6 +33,7 @@ The runner checks each harness separately. Both must report `VERIFICATION SUCCES
 ```
 enforcement/
   run.sh          cbmc invocation: flags, include order, sources
+  admission.cpp   normalised operation shapes admitted to policy
   dispatch.cpp    approval and dispatch integrity harness
   return_code.cpp return codes and call counts for a pump write
   shim/           headers that replace the firmware's, for the proof build only
@@ -73,6 +74,17 @@ legitimate pump write or scrambles the whole `ModbusOperation` with
 - **The loop bound is sufficient.** `--unwinding-assertions` checks that all
   loops are fully unwound, so the result is not an artefact of
   truncating a loop.
+
+### Admission to policy
+
+With a successful input claim, `admission.cpp` checks that a symbolic
+`ModbusOperation` reaches policy exactly once if its representation is
+admissible, and zero times otherwise. Its specification maps function codes to
+operation kinds, address spans, quantity limits and the number of usable payload
+bits. All remaining bits must be zero, including padding in the final coil word.
+It covers all eight supported function codes. The unclassified form admits other
+codes from 1 through 127 only with zero address, quantity and payload. The
+decision stub always denies, so every path must stop before egress.
 
 ### Return codes for the pump write
 
@@ -136,10 +148,10 @@ temporary copy. Expect `decision preserves submitted operation fields` to fail.
   through the pointer on hardware; it is assumed here, not checked.
 - **Egress behaviour.** The stub returns a symbolic integer, so the
   single-dispatch check covers success and every error code. Device behaviour
-  remains outside both harnesses.
-- **Seven of the eight operation kinds' liveness.** Only `WriteSingleRegister` is
-  shown to pass `valid_shape`. A regression wrongly rejecting, say, a 17-coil
-  `WriteMultipleCoils` would not be caught.
+  remains outside the harnesses.
+- **Dispatch after approval for other operation kinds.** The admission harness
+  checks which operations reach policy. The concrete pump case additionally
+  checks that approval leads to dispatch when buffer claims succeed.
 - **Concurrency.** The harness models a caller mutating its buffer between calls,
   not a racing thread.
 - **Heap claiming.** `modbus_claim_buffer` failure is purely symbolic; CHERIoT

@@ -74,11 +74,13 @@ an `Allow` decision on the same request ID, operation kind, function, starting
 address, quantity and all 123 payload words, even if the caller changes its input
 after the decision. The observation point is the call to egress.
 
-A second harness checks the return code and dispatch count for a pump write to
+With successful buffer claims, a separate harness checks that policy receives
+exactly the admissible shapes across all eight supported operation kinds and
+the restricted unclassified form. Another harness checks the return code and dispatch count for a pump write to
 register 15 and its malformed two-register variant, across buffer-claim failures,
 both policy verdicts and every integer egress result. The proof assumes the
 CHERI capability operations behave as modelled. Policy correctness, concurrent
-execution, OT device behaviour and liveness for other operation kinds require
+execution, OT device behaviour and successful dispatch after approval for other kinds require
 separate evidence. [Harness details and mutation checks](src/cds/proofs/README.md)
 
 ### Fuzzing and tests
