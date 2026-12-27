@@ -57,7 +57,7 @@ target_end()
 compartment("policy_enforcement")
     set_default(false)
     add_files("policy_enforcement.cc")
-    add_includedirs(path.join(os.projectdir(), "src/modbus"), libmodbus)
+    add_includedirs(os.scriptdir(), path.join(os.projectdir(), "src/modbus"), libmodbus)
     add_deps("policy_decision", "modbus_egress", "freestanding", "compartment_helpers")
 target_end()
 

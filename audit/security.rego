@@ -1,4 +1,4 @@
-package my_policy
+package firmware_audit
 
 import rego.v1
 
