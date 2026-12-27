@@ -68,6 +68,10 @@ legitimate pump write or scrambles the whole `ModbusOperation` with
   approved — even though the caller's buffer is scrambled in between. This is the
   TOCTOU property, and it holds because enforcement copies into a private stack
   object before validating and passes that copy to both neighbours.
+- **Dispatch after approval for every admitted shape.** Every approval reaches the
+  pre-dispatch reply claim. Success requires exactly one egress call and failure
+  requires zero. The harness records this claim between decision and egress, so
+  a later claim failure cannot erase an observed dispatch.
 - **Liveness for a legitimate request.** With successful buffer claims, the concrete pump write survives
   `valid_shape`, reaches the policy, and dispatches exactly when approved, so the
   gate is not vacuously closed.
@@ -149,9 +153,6 @@ temporary copy. Expect `decision preserves submitted operation fields` to fail.
 - **Egress behaviour.** The stub returns a symbolic integer, so the
   single-dispatch check covers success and every error code. Device behaviour
   remains outside the harnesses.
-- **Dispatch after approval for other operation kinds.** The admission harness
-  checks which operations reach policy. The concrete pump case additionally
-  checks that approval leads to dispatch when buffer claims succeed.
 - **Concurrency.** The harness models a caller mutating its buffer between calls,
   not a racing thread.
 - **Heap claiming.** `modbus_claim_buffer` failure is purely symbolic; CHERIoT

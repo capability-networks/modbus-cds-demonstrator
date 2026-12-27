@@ -69,7 +69,9 @@ policy and egress compartments.
 
 Whenever enforcement calls policy, the five operation fields and all 123 payload
 words match the caller’s input at enforcement entry. Each enforcement invocation
-calls egress at most once. Every such call follows
+calls egress at most once. Every approval reaches the pre-dispatch reply claim.
+A successful claim leads to exactly one dispatch and a failed claim leads to zero.
+Every such dispatch follows
 an `Allow` decision on the same request ID, operation kind, function, starting
 address, quantity and all 123 payload words, even if the caller changes its input
 after the decision. The observation point is the call to egress.
@@ -80,7 +82,7 @@ the restricted unclassified form. Another harness checks the return code and dis
 register 15 and its malformed two-register variant, across buffer-claim failures,
 both policy verdicts and every integer egress result. The proof assumes the
 CHERI capability operations behave as modelled. Policy correctness, concurrent
-execution, OT device behaviour and successful dispatch after approval for other kinds require
+execution and OT device behaviour require
 separate evidence. [Harness details and mutation checks](src/cds/proofs/README.md)
 
 ### Fuzzing and tests
