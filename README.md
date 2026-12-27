@@ -455,7 +455,7 @@ xmake config -c --sdk=/cheriot-tools/ --board=sonata \
 xmake build modbus_tcp_framing_demo
 /cheriot-tools/bin/cheriot-audit --board build/modbus-tcp-framing/board.json \
   --firmware-report build/modbus-tcp-framing/cheriot/cheriot/release/modbus_tcp_framing_demo.json \
-  --module policy/security.rego --query data.my_policy.framing_allow
+  --module audit/security.rego --query data.firmware_audit.framing_allow
 xmake run modbus_tcp_framing_demo
 ```
 
@@ -487,7 +487,7 @@ xmake config -c --sdk=/cheriot-tools/ --board=sonata \
 xmake build modbus_tcp_proxy_demo
 /cheriot-tools/bin/cheriot-audit --board build/modbus-tcp-proxy/board.json \
   --firmware-report build/modbus-tcp-proxy/cheriot/cheriot/release/modbus_tcp_proxy_demo.json \
-  --module policy/security.rego --query data.my_policy.proxy_allow
+  --module audit/security.rego --query data.firmware_audit.proxy_allow
 xmake run modbus_tcp_proxy_demo
 ```
 
@@ -561,6 +561,10 @@ bytes, with a separate reviewed publication step.
 ## Repository layout
 
 - `src/cds/` contains the HTTPS ingress, Modbus parser, policy compartments, and OT egress.
+- `src/cds/proofs/` contains the CBMC harnesses for the gateway C++.
 - `src/cds_demo/` contains the simulated OT endpoint, demo VLAN configuration, and TLS credential script.
 - `src/network/` contains the shared Ethernet driver and network integration.
 - `src/modbus/` contains the libmodbus integration.
+- `audit/` contains the Rego policy that `cheriot-audit` runs against the firmware linker report.
+
+See [VERIFICATION.md](VERIFICATION.md) for what each proof and test layer covers, and what it leaves unproven.

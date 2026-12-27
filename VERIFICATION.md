@@ -1,0 +1,126 @@
+# Verification
+
+What is checked about this gateway, by which tool, and — just as important — what
+each layer leaves unproven. No single layer here makes the gateway "verified";
+they cover different stages of the request path and none of them spans the whole
+of it.
+
+A request travels **ingress → parser → enforcement → decision → egress**. The
+layers below map onto that path unevenly, which is the point of this file.
+
+## Layers
+
+| Layer | Tool | Subject | Run locally | CI job |
+| --- | --- | --- | --- | --- |
+| Compartment authority | `cheriot-audit` + Rego | linker report | see below | `build`, `build-and-attest` |
+| Rule evaluation | Kani 0.69.0 | `src/cds/policy_table` | `cargo kani -Z stubbing --manifest-path src/cds/policy_table/Cargo.toml --harness <name>` | `kani-policy-proofs` |
+| Enforcement mediation | CBMC 6.11 | `src/cds/policy_enforcement.cc` | `sh src/cds/proofs/enforcement/run.sh` | `cbmc-enforcement-proof` |
+| Evaluator unit tests | `cargo test` | `src/cds/policy_table` | `cargo test --locked --manifest-path src/cds/policy_table/Cargo.toml` | `policy-evaluator` |
+| Evaluator fuzzing | cargo-fuzz 0.13.2 | `policy_evaluator` target | `cargo +nightly fuzz run policy_evaluator -- -max_total_time=30 -max_len=512` | `policy-fuzz` |
+| libmodbus fuzzing | libFuzzer via clang | vendored libmodbus | `make -C third_party/github.com/stephane/libmodbus/tests/fuzz CC=clang smoke` | `libmodbus-fuzz` |
+| Host behaviour | plain Python | default policy, release packaging | `python3 src/cds_demo/policy_default_host_test.py` | `default-policy` |
+| Hardware smoke | PyModbus | flashed Sonata board | `sh src/cds_demo/smoke_test.sh` | none — needs a board |
+
+### Compartment authority
+
+`cheriot-audit` evaluates `audit/security.rego` against the linker report of a
+built firmware image. It checks the call graph and capability distribution: which
+compartments may call which, who holds the OT and enterprise socket capabilities,
+that enterprise and OT have separate stacks and sealing keys, that only the
+respective firewall reaches its port of the shared Ethernet driver, and that
+gateway compartments have no shared-object imports.
+
+```sh
+cheriot-audit \
+  --board build/board.json \
+  --firmware-report build/cheriot/cheriot/release/modbus_cds_demo.json \
+  --module audit/security.rego \
+  --query 'data.firmware_audit.allow'
+```
+
+Five variants are audited, each with its own query. See
+[audit/README.md](audit/README.md) for the variant table and the diagnostic
+queries.
+
+**Covers:** the static authority recorded at link time. **Does not cover:** what
+any compartment decides to do with the authority it legitimately holds. A
+compartment that is entitled to call egress and then calls it with an
+unauthorised operation is invisible to this audit.
+
+### Rule evaluation
+
+Twelve `#[kani::proof]` harnesses in `src/cds/policy_table/src/proofs.rs`, run as
+a CI matrix, each against a specific TOML table from `src/cds_demo/policies/`.
+They prove the Rust evaluator matches a written specification: that a single rule
+matches exactly its address space and span, that two rules combine without
+widening, that a packed coil write checks every requested bit, that an empty table
+denies everything, and that extending a table allows exactly the prior or the new
+match. Results upload as SARIF to code scanning under `kani/<scan>`.
+
+**Covers:** the decision function's semantics for the shipped tables. **Does not
+cover:** the C++ that calls it, or the FFI boundary between them.
+
+### Enforcement mediation
+
+CBMC over `src/cds/policy_enforcement.cc`, with both neighbouring compartments
+stubbed. Proves memory safety for an arbitrarily scrambled `ModbusOperation`,
+that nothing reaches egress without a prior `Allow`, that nothing executes twice,
+and that the operation dispatched is byte-identical to the one approved even
+though the caller's buffer is mutated in between. See
+[src/cds/proofs/README.md](src/cds/proofs/README.md), which also records how to
+mutation-test the harness and the CBMC frontend workarounds the source carries.
+
+**Covers:** the enforcement point as a gatekeeper. **Does not cover:** whether
+the policy is correct (stubbed to `nondet_bool()`), CHERI capability narrowing
+(the builtins are identity macros), egress behaviour, the function's return-code
+classification, liveness for seven of the eight operation kinds, and concurrency.
+
+### Fuzzing and tests
+
+The evaluator fuzz job runs only 30 seconds per push — it is a smoke screen
+against regressions, not a search. libmodbus fuzzing exercises the vendored
+parser's robustness. The host tests check the default read-only policy and the
+release-candidate packaging from the host, without a toolchain.
+
+**Does not cover:** `src/cds/modbus_parser.cc`, which produces the
+`ModbusOperation` that the enforcement proof then checks.
+
+## What no layer covers
+
+These are the residual gaps. Stating them plainly is the reason this file exists.
+
+- **The Rust/C++ boundary.** Kani proves the Rust evaluator; CBMC proves the C++
+  enforcement point with the evaluator *stubbed out*. Each side is verified
+  against its own model of an operation. Nothing proves the two models agree on
+  the representation crossing the compartment boundary. This is the largest
+  unverified surface in the request path.
+- **The parser.** `valid_shape` is proven safe for *any* input, which is why a
+  parser bug cannot cause memory unsafety downstream — but nothing proves the
+  parser classifies PDUs correctly in the first place. A misclassification
+  becomes a wrong-but-safe decision.
+- **Capability enforcement at runtime.** The Rego audit proves the authority
+  *graph*. It does not prove the hardware confines a compartment to it; that rests
+  on CHERIoT's own correctness.
+- **Ingress, TLS and HTTP.** No formal coverage of `https_ingress.cc`, the
+  BearSSL configuration, or TLS credential handling. The audit constrains who may
+  hold a listener capability, and nothing more.
+- **Network stack and drivers.** The shared Ethernet driver and its VLAN handling
+  are explicitly trusted for traffic separation, as
+  [audit/README.md](audit/README.md) notes.
+- **Hardware-only behaviour.** LED indication, UART event logging, and timing are
+  exercised only by the on-board smoke tests.
+
+## Adding a layer
+
+Keep proofs beside the code they prove: Rust harnesses inside the crate, C++
+harnesses under `src/cds/proofs/`. Reserve `audit/` for the link-time authority
+policy only — it is not a general home for verification artefacts, and mixing the
+two is what makes "policy" ambiguous in a repository that also has runtime policy
+tables and a runtime policy engine.
+
+When adding a proof, add its CI job to `.github/workflows/build.yml` alongside
+`kani-policy-proofs` and `cbmc-enforcement-proof`: pin the tool version, make the
+job fail loudly when the proof *could not run* rather than only when it found
+something, and record in this file what the layer does *not* cover. SARIF upload
+to code scanning depends on the tool emitting SARIF — Kani does, CBMC does not, so
+the CBMC job uploads its raw log as an artifact instead.

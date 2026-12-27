@@ -225,13 +225,13 @@ jobs:
             /cheriot-tools/bin/cheriot-audit \
               --board build/board.json \
               --firmware-report "build/cheriot/cheriot/release/$TARGET.json" \
-              --module policy/security.rego \
+              --module audit/security.rego \
               --query "$1"
           }
 
-          result=$(audit "data.my_policy.$AUDIT_RULE")
+          result=$(audit "data.firmware_audit.$AUDIT_RULE")
           echo "Policy result: $result"
           if [ "$result" != true ]; then
-            audit '{"rtos_valid": data.rtos.valid, "endpoint": data.my_policy.endpoint, "violations": sort(data.my_policy.violations)}'
+            audit '{"rtos_valid": data.rtos.valid, "endpoint": data.firmware_audit.endpoint, "violations": sort(data.firmware_audit.violations)}'
             exit 1
           fi

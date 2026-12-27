@@ -17,11 +17,11 @@ After building the HTTPS-enabled Sonata firmware, run this from the repository r
 cheriot-audit \
   --board build/board.json \
   --firmware-report build/cheriot/cheriot/release/modbus_cds_demo.json \
-  --module policy/security.rego \
-  --query 'data.my_policy.allow'
+  --module audit/security.rego \
+  --query 'data.firmware_audit.allow'
 ```
 
-A passing audit returns `true`. For diagnostics, query `sort(data.my_policy.violations)` for the gateway rules and `data.rtos.valid` for built-in RTOS checks. CI builds and audits each variant with its own query under `data.my_policy`.
+A passing audit returns `true`. For diagnostics, query `sort(data.firmware_audit.violations)` for the gateway rules and `data.rtos.valid` for built-in RTOS checks. CI builds and audits each variant with its own query under `data.firmware_audit`.
 
 | Variant | Firmware target | Audit query |
 | --- | --- | --- |

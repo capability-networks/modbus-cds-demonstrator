@@ -1,0 +1,74 @@
+#include "policy_decision.h"
+#include "policy_enforcement.h"
+#include "modbus_egress.h"
+
+#include <string.h>
+
+extern "C" bool nondet_bool();
+static bool pump_case;
+static bool approved;
+static unsigned decision_calls;
+static unsigned egress_calls;
+static ModbusOperation reviewed;
+static ModbusOperation *caller_input;
+
+bool proof_claim_succeeds()
+{
+    return pump_case || nondet_bool();
+}
+
+ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *op)
+{
+    ++decision_calls;
+    memcpy(&reviewed, op, sizeof(reviewed));
+    approved = nondet_bool();
+
+    // A caller may change its own buffer after the decision. The snapshot
+    // used for dispatch must survive even that change.
+    __CPROVER_havoc_object(caller_input);
+    return approved ? ModbusPolicyDecision::Allow : ModbusPolicyDecision::Deny;
+}
+
+int modbus_egress_execute(const ModbusOperation *op, ModbusReply *)
+{
+    ++egress_calls;
+    __CPROVER_assert(decision_calls == 1 && approved, "dispatch requires prior approval");
+    __CPROVER_assert(egress_calls == 1, "at most one dispatch per invocation");
+    __CPROVER_assert(op->requestId == reviewed.requestId && op->kind == reviewed.kind &&
+                     op->function == reviewed.function && op->start == reviewed.start &&
+                     op->quantity == reviewed.quantity, "dispatch preserves operation fields");
+    for (size_t i = 0; i < ModbusOperation::MaxWriteRegisters; ++i)
+    {
+        __CPROVER_assert(op->values[i] == reviewed.values[i], "dispatch preserves payload");
+    }
+    return 0;
+}
+
+int main()
+{
+    ModbusOperation input;
+    ModbusReply reply;
+    caller_input = &input;
+    pump_case = nondet_bool();
+    if (pump_case)
+    {
+        memset(&input, 0, sizeof(input));
+        input.kind = ModbusOperationKind::WriteSingleRegister;
+        input.function = 6;
+        input.start = 15;
+        input.quantity = 1;
+        input.values[0] = 4128;
+    }
+    else
+    {
+        __CPROVER_havoc_object(&input);
+    }
+    modbus_enforce_operation(&input, &reply);
+    if (pump_case)
+    {
+        __CPROVER_assert(decision_calls == 1, "valid pump write reaches policy");
+        __CPROVER_assert(egress_calls == (approved ? 1u : 0u),
+                         "valid pump write dispatches exactly when approved");
+    }
+    return 0;
+}

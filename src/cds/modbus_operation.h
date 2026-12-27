@@ -20,9 +20,12 @@ enum class ModbusOperationKind : uint8_t
 
 struct ModbusOperation
 {
-    static constexpr size_t MaxWriteRegisters = 123;
-    static constexpr size_t CoilWordBits = 16;
-    static constexpr size_t MaxWriteCoils = MaxWriteRegisters * CoilWordBits;
+    enum : size_t
+    {
+        MaxWriteRegisters = 123,
+        CoilWordBits = 16,
+        MaxWriteCoils = MaxWriteRegisters * CoilWordBits,
+    };
 
     uint32_t requestId;
     ModbusOperationKind kind;
@@ -41,8 +44,11 @@ struct ModbusOperation
 /// Pointer-free result. Reads return values; writes echo address and count.
 struct ModbusReply
 {
-    static constexpr size_t MaxReadRegisters = 125;
-    static constexpr size_t MaxReadBits = 8 * sizeof(uint16_t) * MaxReadRegisters;
+    enum : size_t
+    {
+        MaxReadRegisters = 125,
+        MaxReadBits = 8 * sizeof(uint16_t) * MaxReadRegisters,
+    };
 
     ModbusOperationKind kind;
     uint8_t function;
