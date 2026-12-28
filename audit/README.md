@@ -7,11 +7,11 @@ CHERIoT Audit checks the linker report for the gateway firmware. The Rego policy
 - The shared Ethernet driver owns the Ethernet SPI capability and can acknowledge its interrupt. The Sonata entropy compartment may observe the interrupt without acknowledging it.
 - Gateway compartments have no shared-object imports. The policy decision compartment has one status thread and owns the RGB LED capability. Each firmware variant must have exactly one thread for each configured entry point. Sonata requires the status worker and, when the logger is linked, both the banner and log worker. The HTTPS and Sail images also require the demo startup thread. Additional thread roots fail the audit.
 
-The audit checks direct `LibraryFunction` imports in the four core compartments. Parser, enforcement, and egress may use `freestanding` and `compartment_helpers`. Policy decision may use `locks`. Each provider must match the linked text file recorded for the approved library. This checks provider identity within the linker report; library contents and transitive dependencies are outside this rule.
+The audit checks direct `LibraryFunction` imports in HTTPS ingress and the four core Modbus compartments. HTTPS ingress may use `crt`, `freestanding`, `stdio`, and `string`. BearSSL is compiled into ingress itself. Parser, enforcement, and egress may use `freestanding` and `compartment_helpers`. Policy decision may use `locks`. Each provider must match the linked text file recorded for the approved library. This checks provider identity within the linker report; library contents and transitive dependencies are outside this rule.
 
 Parser, enforcement, and egress may import no entry points directly from the scheduler or allocator. Policy decision may import only the scheduler functions `thread_systemtick_get` and `thread_sleep` for its status LEDs. Approved libraries can have their own RTOS dependencies.
 
-For an intentional diagnostic build with egress tracing, add `--module audit/profiles/egress_trace.rego` to the audit command. This permits the SDK `debug` library for egress only. Standard firmware and release CI use the baseline allowlist.
+For an intentional diagnostic build with egress tracing, add `--module audit/profiles/egress_trace.rego` to the audit command. This permits the SDK `debug` library for egress only. For HTTPS ingress tracing, add `--module audit/profiles/https_ingress_trace.rego`. A build tracing both compartments requires both modules. Standard firmware and release CI use the baseline allowlist.
 
 On Sonata, LED 0 reports read decisions and LED 1 reports write decisions.
 Green means allowed, red means denied, and each indication clears after three

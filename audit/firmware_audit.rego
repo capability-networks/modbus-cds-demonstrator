@@ -133,7 +133,12 @@ buffer_libraries := {"freestanding", "compartment_helpers"}
 egress_libraries := buffer_libraries | {"debug"} if data.firmware_diagnostics.egress_trace
 else := buffer_libraries
 
-core_library_providers := {
+https_libraries := {"crt", "freestanding", "stdio", "string"}
+https_ingress_libraries := https_libraries | {"debug"} if data.firmware_diagnostics.https_ingress_trace
+else := https_libraries
+
+gateway_library_providers := {
+	"https_ingress": https_ingress_libraries,
 	"modbus_parser": buffer_libraries,
 	"policy_enforcement": buffer_libraries,
 	"policy_decision": {"locks"},
@@ -141,7 +146,7 @@ core_library_providers := {
 }
 
 allowed_library_provider(owner, entry) if {
-	some provider in core_library_providers[owner]
+	some provider in gateway_library_providers[owner]
 	some section in input.compartments[provider].code.inputs
 	section.section_name == ".text"
 	section.file == entry.provided_by
@@ -152,7 +157,7 @@ else := "<missing or invalid>"
 
 violations contains concat("", ["unexpected library provider for ", owner, ": ", provider]) if {
 	some [owner, entry] in imports
-	core_library_providers[owner]
+	gateway_library_providers[owner]
 	entry.kind == "LibraryFunction"
 	not allowed_library_provider(owner, entry)
 	provider := reported_library_provider(entry)

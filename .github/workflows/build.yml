@@ -289,7 +289,7 @@ jobs:
             audit 'data.rtos.valid'
             exit 1
           fi
-          if [ "$AUDIT_RULE" = proxy_allow ]; then
+          if [ "$AUDIT_RULE" = proxy_allow ] || [ "$AUDIT_RULE" = external_allow ]; then
             PATH="/cheriot-tools/bin:$PATH" python3 audit/core_import_test.py \
               build/board.json "build/cheriot/cheriot/release/$TARGET.json"
           fi

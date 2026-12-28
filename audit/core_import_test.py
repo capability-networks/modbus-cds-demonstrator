@@ -1,4 +1,4 @@
-"""Check core-compartment library and RTOS import diagnostics against a built proxy report."""
+"""Check core-compartment library and RTOS import diagnostics against a built HTTPS or proxy report."""
 
 import json
 import subprocess
@@ -26,6 +26,16 @@ def main(board, report):
         ("modbus_parser", None),
         ("modbus_egress", 42),
     ]
+    if "https_ingress" in compartments:
+        cases.extend([
+            ("https_ingress", text_file("locks")),
+            ("https_ingress", text_file("debug")),
+            ("https_ingress", "other/build/stdio.library"),
+            ("https_ingress", None),
+        ])
+        allow_rule = "external_allow"
+    else:
+        allow_rule = "proxy_allow"
     expected = set()
     for owner, provider in cases:
         original = next(entry for entry in compartments[owner]["imports"]
@@ -62,7 +72,7 @@ def main(board, report):
             "cheriot-audit", "--board", board, "--firmware-report", modified.name,
             "--module", audit_dir / "firmware_audit.rego",
             "--module", audit_dir / "profiles/ci.rego",
-            "--query", '{"allow": data.firmware_audit.proxy_allow, '
+            "--query", f'{{"allow": data.firmware_audit.{allow_rule}, '
                        '"violations": sort(data.firmware_audit.violations)}',
         ], text=True))
     assert result["allow"] is False and set(result["violations"]) == expected, result
