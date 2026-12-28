@@ -35,10 +35,11 @@ cheriot-audit \
   --board build/board.json \
   --firmware-report build/cheriot/cheriot/release/modbus_cds_demo.json \
   --module audit/firmware_audit.rego \
-  --query 'data.firmware_audit.allow'
+  --module audit/profiles/occupancy.rego \
+  --query 'data.firmware_audit.external_allow'
 ```
 
-Five variants are audited, each with its own query. See
+This example audits the occupancy deployment. Select the matching deployment profile for other live OT builds. Five variants are audited, each with its own query. See
 [audit/README.md](audit/README.md) for the variant table and the diagnostic
 queries.
 

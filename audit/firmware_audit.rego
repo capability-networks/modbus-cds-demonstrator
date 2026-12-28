@@ -126,6 +126,43 @@ imports contains [owner, entry] if {
 	some entry in section.imports
 }
 
+# Library imports execute within the caller's trust boundary. Resolve the
+# provider against its linked text input so build-directory names may vary.
+buffer_libraries := {"freestanding", "compartment_helpers"}
+
+egress_libraries := buffer_libraries | {"debug"} if data.firmware_diagnostics.egress_trace
+else := buffer_libraries
+
+https_libraries := {"crt", "freestanding", "stdio", "string"}
+https_ingress_libraries := https_libraries | {"debug"} if data.firmware_diagnostics.https_ingress_trace
+else := https_libraries
+
+gateway_library_providers := {
+	"https_ingress": https_ingress_libraries,
+	"modbus_parser": buffer_libraries,
+	"policy_enforcement": buffer_libraries,
+	"policy_decision": {"locks"},
+	"modbus_egress": egress_libraries,
+}
+
+allowed_library_provider(owner, entry) if {
+	some provider in gateway_library_providers[owner]
+	some section in input.compartments[provider].code.inputs
+	section.section_name == ".text"
+	section.file == entry.provided_by
+}
+
+reported_library_provider(entry) := entry.provided_by if is_string(entry.provided_by)
+else := "<missing or invalid>"
+
+violations contains concat("", ["unexpected library provider for ", owner, ": ", provider]) if {
+	some [owner, entry] in imports
+	gateway_library_providers[owner]
+	entry.kind == "LibraryFunction"
+	not allowed_library_provider(owner, entry)
+	provider := reported_library_provider(entry)
+}
+
 calls contains [owner, entry.compartment_name, function] if {
 	some imported in imports
 	[owner, entry] := imported
@@ -204,8 +241,16 @@ allowed_call(edge) if {
 	edge in framing_ingress_calls
 }
 
+# The decision status thread reads the clock and sleeps between LED updates.
+allowed_call(["policy_decision", "scheduler", function]) if {
+	function in {"thread_systemtick_get", "thread_sleep"}
+}
+
+# Keep the existing RTOS service access for the network and endpoint code.
+# New gateway compartments acquire no direct scheduler or allocator imports by default.
 allowed_call([caller, callee, _]) if {
-	caller in gateway_compartments
+	caller in (enterprise | ot | {ingress, "shared_ethernet", "ot_network_start",
+		"network_shim", "modbus_shim", "simulated_ot"})
 	callee in {"scheduler", "allocator"}
 }
 
@@ -473,8 +518,14 @@ valid_socket_authority("modbus_shim", entry) if {
 	integer_from_hex_string(entry.contents, 0, 2) == 0 # TCP, zero padding
 	integer_from_hex_string(entry.contents, 2, 2) == 502
 	host := string_from_hex_string(entry.contents, 8)
+	host == data.firmware_deployment.approved_ot_host
 	regex.match("^[A-Za-z0-9.:%-]+$", host)
 	integer_from_hex_string(entry.contents, 4, 4) == count(host) + 1
+}
+
+violations contains "live OT audit requires a deployment profile with an approved OT host" if {
+	endpoint == "modbus_shim"
+	not data.firmware_deployment.approved_ot_host
 }
 
 socket_violations(owners) := unexpected | wrong_count if {

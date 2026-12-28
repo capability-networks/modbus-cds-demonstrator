@@ -265,25 +265,41 @@ jobs:
         run: |
           set -eu
           audit() {
+            query=$1
+            shift
             /cheriot-tools/bin/cheriot-audit \
               --board build/board.json \
               --firmware-report "build/cheriot/cheriot/release/$TARGET.json" \
               --module audit/firmware_audit.rego \
-              --query "$1"
+              "$@" --query "$query"
           }
 
-          result=$(audit "data.firmware_audit.$AUDIT_RULE")
+          set --
+          case "$AUDIT_RULE" in
+            external_allow|proxy_allow) set -- --module audit/profiles/ci.rego ;;
+          esac
+          result=$(audit "data.firmware_audit.$AUDIT_RULE" "$@")
           echo "Policy result: $result"
           if [ "$result" != true ]; then
             case "$AUDIT_RULE" in
               framing_allow) audit 'sort(data.firmware_audit.framing_violations)' ;;
               sail_allow) audit 'sort(data.firmware_audit.sail_network_violations)' ;;
-              *) audit 'sort(data.firmware_audit.violations)' ;;
+              *) audit 'sort(data.firmware_audit.violations)' "$@" ;;
             esac
             audit 'data.rtos.valid'
             exit 1
           fi
+          if [ "$AUDIT_RULE" = proxy_allow ] || [ "$AUDIT_RULE" = external_allow ]; then
+            PATH="/cheriot-tools/bin:$PATH" python3 audit/core_import_test.py \
+              build/board.json "build/cheriot/cheriot/release/$TARGET.json"
+          fi
           case "$AUDIT_RULE" in
+            external_allow|proxy_allow)
+              # The same firmware must fail with a different peer or no approval.
+              query="data.firmware_audit.$AUDIT_RULE == false"
+              test "$(audit "$query" --module audit/profiles/occupancy.rego)" = true
+              test "$(audit "$query")" = true
+              ;;
             sail_allow|framing_allow)
               PATH="/cheriot-tools/bin:$PATH" python3 audit/network_authority_test.py \
                 "${AUDIT_RULE%_allow}" build/board.json "build/cheriot/cheriot/release/$TARGET.json"
