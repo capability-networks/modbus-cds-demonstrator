@@ -10,7 +10,9 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
+#ifndef MODBUS_DISABLE_STDIO_DIAGNOSTICS
 #include <stdio.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -22,6 +24,13 @@
 
 #include "modbus-private.h"
 #include "modbus.h"
+
+#ifdef MODBUS_DISABLE_STDIO_DIAGNOSTICS
+/* On CHERIoT even evaluating a standard stream imports a UART capability. */
+#define printf(...) ((void) 0)
+#define fprintf(...) ((void) 0)
+#define vfprintf(...) ((void) 0)
+#endif
 
 /* Internal use */
 #define MSG_LENGTH_UNDEFINED -1

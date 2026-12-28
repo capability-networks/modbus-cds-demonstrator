@@ -9,6 +9,8 @@ default sail_allow := false
 
 sail_allow if {
 	data.rtos.valid
+	count(thread_violations({["cds_demo", "demo_start()"]})) == 0
+	count(sail_network_violations) == 0
 	count(object.keys(input.compartments) & (gateway_compartments | {"modbus_tcp_ingress"})) == 0
 }
 
@@ -96,16 +98,12 @@ framing_violations contains sprintf("unexpected framing Ethernet call: %v", [edg
 	caller != "shared_ethernet"
 }
 
-framing_violations contains sprintf("Ethernet MMIO imported by %s", [owner]) if {
-	some [owner, entry] in imports
-	ethernet_mmio(entry)
-	owner != "shared_ethernet"
-}
+framing_violations contains message if some message in sonata_network_violations
+framing_violations contains message if some message in socket_violations({"modbus_tcp_ingress"})
 
-framing_violations contains "expected one Modbus TCP ingress thread" if {
-	count([thread | some thread in input.threads
-		thread.entry_point.compartment_name == "modbus_tcp_ingress"
-		thread.entry_point.function == "modbus_tcp_ingress_run()"]) != 1
+framing_violations contains message if {
+	some message in thread_violations(enterprise_threads | sonata_support_threads |
+		{["modbus_tcp_ingress", "modbus_tcp_ingress_run()"]})
 }
 
 violations contains "both gateway ingress compartments are present" if {
@@ -276,30 +274,53 @@ allowed_call([caller, "shared_ethernet", "SharedEthernet::link_up"]) if ethernet
 ingress_entry := "modbus_tcp_ingress_run()" if ingress == "modbus_tcp_ingress"
 else := "https_ingress_run()"
 
-thread_entries := {
-	ingress: ingress_entry,
-	"policy_decision": "policy_decision_status()",
-	"ot_network_start": "start_stack()",
-	"EnterpriseTCPIP": "ip_thread_entry()",
-	"OTTCPIP": "ip_thread_entry()",
-	"EnterpriseFirewall": "ethernet_run_driver()",
-	"OTFirewall": "ethernet_run_driver()",
-	"shared_ethernet": "shared_ethernet_run()",
+enterprise_threads := {
+	["EnterpriseTCPIP", "ip_thread_entry()"],
+	["EnterpriseFirewall", "ethernet_run_driver()"],
+	["shared_ethernet", "shared_ethernet_run()"],
 }
 
-violations contains sprintf("unexpected gateway thread: %s/%s", [name, function]) if {
-	some thread in input.threads
-	name := thread.entry_point.compartment_name
-	function := thread.entry_point.function
-	name in gateway_compartments
-	function != object.get(thread_entries, name, "")
+# Event logging is optional. A linked logger needs both its startup and worker threads.
+logger_threads := {
+	["gateway_log", "gateway_log_banner()"],
+	["gateway_log", "gateway_log_run()"],
+} if input.compartments.gateway_log
+else := set()
+
+sonata_support_threads := logger_threads | {["gateway_status", "gateway_status_run()"]}
+
+startup_threads := {["cds_demo", "demo_start()"]} if ingress == "https_ingress"
+else := set()
+
+gateway_threads := enterprise_threads | sonata_support_threads | startup_threads | {
+	[ingress, ingress_entry],
+	["policy_decision", "policy_decision_status()"],
+	["ot_network_start", "start_stack()"],
+	["OTTCPIP", "ip_thread_entry()"],
+	["OTFirewall", "ethernet_run_driver()"],
 }
 
-violations contains sprintf("expected one thread for %s/%s", [name, function]) if {
-	some name, function in thread_entries
-	count([thread | some thread in input.threads
-		thread.entry_point.compartment_name == name
-		thread.entry_point.function == function]) != 1
+# Keep the report entries in an array so duplicate starts are counted separately.
+reported_threads := [[thread.entry_point.compartment_name, thread.entry_point.function] |
+	some thread in input.threads]
+
+thread_violations(expected) := unexpected | wrong_count if {
+	unexpected := {sprintf("unexpected gateway thread: %s/%s", entry) |
+		some entry in reported_threads
+		not entry in expected}
+	wrong_count := {sprintf("expected one thread for %s/%s", entry) |
+		some entry in expected
+		count([1 | some actual in reported_threads
+			actual == entry]) != 1}
+}
+
+violations contains message if {
+	some message in thread_violations(gateway_threads)
+}
+
+violations contains "modbus_parser imports MMIO" if {
+	some entry in input.compartments.modbus_parser.imports
+	entry.kind == "MMIO"
 }
 
 # The Sonata Ethernet SPI window is 0x80301000..0x80302000. Check overlap
@@ -310,14 +331,14 @@ ethernet_mmio(entry) if {
 	entry.start + entry.length > 2150633472
 }
 
-violations contains sprintf("Ethernet MMIO imported by %s", [owner]) if {
+sonata_network_violations contains sprintf("Ethernet MMIO imported by %s", [owner]) if {
 	some imported in imports
 	[owner, entry] := imported
 	ethernet_mmio(entry)
 	owner != "shared_ethernet"
 }
 
-violations contains "shared_ethernet lacks the Sonata Ethernet SPI capability" if {
+sonata_network_violations contains "shared_ethernet lacks the Sonata Ethernet SPI capability" if {
 	count([entry | some entry in input.compartments.shared_ethernet.imports
 		ethernet_mmio(entry)
 		entry.start == 2150633472
@@ -355,7 +376,7 @@ ethernet_interrupt(entry) if {
 	integer_from_hex_string(entry.contents, 0, 2) == 2
 }
 
-violations contains sprintf("Ethernet interrupt capability imported by %s", [owner]) if {
+sonata_network_violations contains sprintf("Ethernet interrupt capability imported by %s", [owner]) if {
 	some imported in imports
 	[owner, entry] := imported
 	ethernet_interrupt(entry)
@@ -371,7 +392,7 @@ allowed_ethernet_interrupt("randombytes", entry) if {
 	integer_from_hex_string(entry.contents, 2, 2) == 1 # wait only
 }
 
-violations contains "shared_ethernet lacks the Ethernet interrupt capability" if {
+sonata_network_violations contains "shared_ethernet lacks the Ethernet interrupt capability" if {
 	count([entry | some entry in input.compartments.shared_ethernet.imports
 		ethernet_interrupt(entry)
 		allowed_ethernet_interrupt("shared_ethernet", entry)]) == 0
@@ -393,18 +414,38 @@ network_key_owners := {
 	"__export.sealing_type.OTTCPIP.Socket": "OTTCPIP",
 }
 
-violations contains sprintf("network sealing key imported by %s: %s", [owner, entry.export_symbol]) if {
+sonata_network_violations contains sprintf("network sealing key imported by %s: %s", [owner, entry.export_symbol]) if {
 	some imported in imports
 	[owner, entry] := imported
 	expected_owner := network_key_owners[entry.export_symbol]
 	owner != expected_owner
 }
 
-socket_authorities contains [owner, entry] if {
-	some imported in imports
-	[owner, entry] := imported
+network_key_names := {"NetworkBindKey", "NetworkConnectionKey", "Socket"}
+
+socket_authority(entry) if {
 	entry.kind == "SealedObject"
-	entry.sealing_type.key in {"NetworkBindKey", "NetworkConnectionKey", "Socket"}
+	entry.sealing_type.key in network_key_names
+}
+
+sail_network_violations contains message if some message in socket_violations(set())
+
+sail_network_violations contains sprintf("network sealing key imported by %s: %s", [owner, symbol]) if {
+	some [owner, entry] in imports
+	symbol := entry.export_symbol
+	startswith(symbol, "__export.sealing_type.")
+	some key in network_key_names
+	endswith(symbol, concat("", [".", key]))
+}
+
+sail_network_violations contains sprintf("Ethernet capability imported by %s", [owner]) if {
+	some [owner, entry] in imports
+	ethernet_mmio(entry)
+}
+
+sail_network_violations contains sprintf("Ethernet interrupt capability imported by %s", [owner]) if {
+	some [owner, entry] in imports
+	ethernet_interrupt(entry)
 }
 
 valid_socket_authority("https_ingress", entry) if {
@@ -436,15 +477,74 @@ valid_socket_authority("modbus_shim", entry) if {
 	integer_from_hex_string(entry.contents, 4, 4) == count(host) + 1
 }
 
-violations contains sprintf("unexpected socket authority: %s/%s/%s",
-	[owner, entry.sealing_type.compartment, entry.sealing_type.key]) if {
-	some authority in socket_authorities
-	[owner, entry] := authority
-	not valid_socket_authority(owner, entry)
+socket_violations(owners) := unexpected | wrong_count if {
+	unexpected := {sprintf("unexpected socket authority: %s/%s/%s",
+		[owner, entry.sealing_type.compartment, entry.sealing_type.key]) |
+		some [owner, entry] in imports
+		socket_authority(entry)
+		not permitted_socket_authority(owners, owner, entry)}
+	wrong_count := {sprintf("expected one socket authority for %s", [owner]) |
+		some owner in owners
+		count([1 | some entry in input.compartments[owner].imports
+			socket_authority(entry)]) != 1}
 }
 
-violations contains sprintf("expected one socket authority for %s", [owner]) if {
-	some owner in {ingress, endpoint} - {"simulated_ot"}
-	count([authority | some authority in socket_authorities
-		authority[0] == owner]) != 1
+permitted_socket_authority(owners, owner, entry) if {
+	owner in owners
+	valid_socket_authority(owner, entry)
+}
+
+violations contains message if some message in sonata_network_violations
+violations contains message if some message in socket_violations({ingress, endpoint} - {"simulated_ot"})
+
+# Start at direct callees so each reachable path includes at least one call.
+call_graph[caller] contains callee if {
+	some edge in calls
+	[caller, callee, _] := edge
+}
+
+reaches contains [caller, target] if {
+	some caller, callees in call_graph
+	some target in graph.reachable(call_graph, callees)
+}
+
+pipeline := {ingress, "modbus_parser", "policy_enforcement"}
+
+violations contains sprintf("unexpected direct caller of modbus_egress: %s", [caller]) if {
+	some caller, callees in call_graph
+	"modbus_egress" in callees
+	caller != "policy_enforcement"
+}
+
+violations contains sprintf("modbus_egress reachable from outside the pipeline: %s", [caller]) if {
+	some path in reaches
+	[caller, target] := path
+	target == "modbus_egress"
+	not caller in pipeline
+}
+
+violations contains sprintf("enterprise stack reaches OT stack: %s -> %s", [from, to]) if {
+	some path in reaches
+	[from, to] := path
+	from in enterprise
+	to in ot
+}
+
+violations contains sprintf("OT stack reaches enterprise stack: %s -> %s", [from, to]) if {
+	some path in reaches
+	[from, to] := path
+	from in ot
+	to in enterprise
+}
+
+thread_roots := {thread.entry_point.compartment_name | some thread in input.threads}
+network_exempt := {ingress, "ot_network_start", "shared_ethernet"} | enterprise | ot
+networked := enterprise | ot | {"network_shim", "shared_ethernet", "modbus_shim", "modbus_egress"}
+
+violations contains sprintf("thread %s reaches the network but is not exempt: %s", [root, to]) if {
+	some path in reaches
+	[root, to] := path
+	root in thread_roots
+	not root in network_exempt
+	to in networked
 }

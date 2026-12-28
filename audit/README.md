@@ -5,7 +5,7 @@ CHERIoT Audit checks the linker report for the gateway firmware. The Rego policy
 - Only egress can invoke the selected OT endpoint. The simulated endpoint has no OT TCP connection authority. The external endpoint holds one OT TCP connection capability for port 502. The HTTPS ingress holds one enterprise TCP listener capability for port 443. The Modbus TCP ingress holds one enterprise TCP listener capability for port 502.
 - Enterprise and OT have separate stack compartments and socket sealing keys. Only the respective firewall can call its port of the shared Ethernet driver.
 - The shared Ethernet driver owns the Ethernet SPI capability and can acknowledge its interrupt. The Sonata entropy compartment may observe the interrupt without acknowledging it.
-- Gateway compartments have no shared-object imports. The policy decision compartment has one status thread and owns the RGB LED capability. Thread entry points cannot start execution directly in the parser, enforcement, egress or OT endpoint.
+- Gateway compartments have no shared-object imports. The policy decision compartment has one status thread and owns the RGB LED capability. Each firmware variant must have exactly one thread for each configured entry point. Sonata requires the status worker and, when the logger is linked, both the banner and log worker. The HTTPS and Sail images also require the demo startup thread. Additional thread roots fail the audit.
 
 On Sonata, LED 0 reports read decisions and LED 1 reports write decisions.
 Green means allowed, red means denied, and each indication clears after three
@@ -17,7 +17,7 @@ After building the HTTPS-enabled Sonata firmware, run this from the repository r
 cheriot-audit \
   --board build/board.json \
   --firmware-report build/cheriot/cheriot/release/modbus_cds_demo.json \
-  --module audit/security.rego \
+  --module audit/firmware_audit.rego \
   --query 'data.firmware_audit.allow'
 ```
 
@@ -31,6 +31,6 @@ A passing audit returns `true`. For diagnostics, query `sort(data.firmware_audit
 | Sonata Modbus TCP framing | `modbus_tcp_framing_demo` | `framing_allow` |
 | Sonata Modbus TCP proxy | `modbus_tcp_proxy_demo` | `proxy_allow` |
 
-For a local audit, substitute the target and query from the table. Use the board and firmware reports from the same build directory. The proxy audit requires the TCP ingress to call the parser, the parser to call the policy enforcement point, and the policy enforcement point to call both the policy decision point and egress. Only egress can invoke the OT endpoint. The framing audit checks a listener with no OT stack or gateway request-processing compartments.
+For a local audit, substitute the target and query from the table. Use the board and firmware reports from the same build directory. The proxy audit requires the TCP ingress to call the parser, the parser to call the policy enforcement point, and the policy enforcement point to call both the policy decision point and egress. Only egress can invoke the OT endpoint. The framing audit requires exactly one enterprise IPv4 listener on port 502 with two slots. It rejects additional socket authorities, including outbound connections, and applies the Sonata Ethernet and sealing-key ownership checks. The Sail audit rejects socket authorities, network sealing keys, and imports for the Sonata Ethernet SPI window or interrupt, regardless of which compartment holds them. CI checks both profiles against modified copies of their linker reports.
 
 The audit checks static authority recorded at link time. The selected TOML policy determines which requests the decision compartment allows at runtime. The proxy CI build uses the controlled-writes policy. Review the configured OT hostname separately to confirm it is the intended device. The shared Ethernet driver and its VLAN handling remain trusted for traffic separation.
