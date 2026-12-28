@@ -9,6 +9,7 @@ default sail_allow := false
 
 sail_allow if {
 	data.rtos.valid
+	count(thread_violations({["cds_demo", "demo_start()"]})) == 0
 	count(object.keys(input.compartments) & (gateway_compartments | {"modbus_tcp_ingress"})) == 0
 }
 
@@ -102,10 +103,9 @@ framing_violations contains sprintf("Ethernet MMIO imported by %s", [owner]) if 
 	owner != "shared_ethernet"
 }
 
-framing_violations contains "expected one Modbus TCP ingress thread" if {
-	count([thread | some thread in input.threads
-		thread.entry_point.compartment_name == "modbus_tcp_ingress"
-		thread.entry_point.function == "modbus_tcp_ingress_run()"]) != 1
+framing_violations contains message if {
+	some message in thread_violations(enterprise_threads | sonata_support_threads |
+		{["modbus_tcp_ingress", "modbus_tcp_ingress_run()"]})
 }
 
 violations contains "both gateway ingress compartments are present" if {
@@ -276,30 +276,48 @@ allowed_call([caller, "shared_ethernet", "SharedEthernet::link_up"]) if ethernet
 ingress_entry := "modbus_tcp_ingress_run()" if ingress == "modbus_tcp_ingress"
 else := "https_ingress_run()"
 
-thread_entries := {
-	ingress: ingress_entry,
-	"policy_decision": "policy_decision_status()",
-	"ot_network_start": "start_stack()",
-	"EnterpriseTCPIP": "ip_thread_entry()",
-	"OTTCPIP": "ip_thread_entry()",
-	"EnterpriseFirewall": "ethernet_run_driver()",
-	"OTFirewall": "ethernet_run_driver()",
-	"shared_ethernet": "shared_ethernet_run()",
+enterprise_threads := {
+	["EnterpriseTCPIP", "ip_thread_entry()"],
+	["EnterpriseFirewall", "ethernet_run_driver()"],
+	["shared_ethernet", "shared_ethernet_run()"],
 }
 
-violations contains sprintf("unexpected gateway thread: %s/%s", [name, function]) if {
-	some thread in input.threads
-	name := thread.entry_point.compartment_name
-	function := thread.entry_point.function
-	name in gateway_compartments
-	function != object.get(thread_entries, name, "")
+# Event logging is optional. A linked logger needs both its startup and worker threads.
+logger_threads := {
+	["gateway_log", "gateway_log_banner()"],
+	["gateway_log", "gateway_log_run()"],
+} if input.compartments.gateway_log
+else := set()
+
+sonata_support_threads := logger_threads | {["gateway_status", "gateway_status_run()"]}
+
+startup_threads := {["cds_demo", "demo_start()"]} if ingress == "https_ingress"
+else := set()
+
+gateway_threads := enterprise_threads | sonata_support_threads | startup_threads | {
+	[ingress, ingress_entry],
+	["policy_decision", "policy_decision_status()"],
+	["ot_network_start", "start_stack()"],
+	["OTTCPIP", "ip_thread_entry()"],
+	["OTFirewall", "ethernet_run_driver()"],
 }
 
-violations contains sprintf("expected one thread for %s/%s", [name, function]) if {
-	some name, function in thread_entries
-	count([thread | some thread in input.threads
-		thread.entry_point.compartment_name == name
-		thread.entry_point.function == function]) != 1
+# Keep the report entries in an array so duplicate starts are counted separately.
+reported_threads := [[thread.entry_point.compartment_name, thread.entry_point.function] |
+	some thread in input.threads]
+
+thread_violations(expected) := unexpected | wrong_count if {
+	unexpected := {sprintf("unexpected gateway thread: %s/%s", entry) |
+		some entry in reported_threads
+		not entry in expected}
+	wrong_count := {sprintf("expected one thread for %s/%s", entry) |
+		some entry in expected
+		count([1 | some actual in reported_threads
+			actual == entry]) != 1}
+}
+
+violations contains message if {
+	some message in thread_violations(gateway_threads)
 }
 
 violations contains "modbus_parser imports MMIO" if {
