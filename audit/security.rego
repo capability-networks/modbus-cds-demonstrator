@@ -448,3 +448,55 @@ violations contains sprintf("expected one socket authority for %s", [owner]) if 
 	count([authority | some authority in socket_authorities
 		authority[0] == owner]) != 1
 }
+
+# Start at direct callees so each reachable path includes at least one call.
+call_graph[caller] contains callee if {
+	some edge in calls
+	[caller, callee, _] := edge
+}
+
+reaches contains [caller, target] if {
+	some caller, callees in call_graph
+	some target in graph.reachable(call_graph, callees)
+}
+
+pipeline := {ingress, "modbus_parser", "policy_enforcement"}
+
+violations contains sprintf("unexpected direct caller of modbus_egress: %s", [caller]) if {
+	some caller, callees in call_graph
+	"modbus_egress" in callees
+	caller != "policy_enforcement"
+}
+
+violations contains sprintf("modbus_egress reachable from outside the pipeline: %s", [caller]) if {
+	some path in reaches
+	[caller, target] := path
+	target == "modbus_egress"
+	not caller in pipeline
+}
+
+violations contains sprintf("enterprise stack reaches OT stack: %s -> %s", [from, to]) if {
+	some path in reaches
+	[from, to] := path
+	from in enterprise
+	to in ot
+}
+
+violations contains sprintf("OT stack reaches enterprise stack: %s -> %s", [from, to]) if {
+	some path in reaches
+	[from, to] := path
+	from in ot
+	to in enterprise
+}
+
+thread_roots := {thread.entry_point.compartment_name | some thread in input.threads}
+network_exempt := {ingress, "ot_network_start", "shared_ethernet"} | enterprise | ot
+networked := enterprise | ot | {"network_shim", "shared_ethernet", "modbus_shim", "modbus_egress"}
+
+violations contains sprintf("thread %s reaches the network but is not exempt: %s", [root, to]) if {
+	some path in reaches
+	[root, to] := path
+	root in thread_roots
+	not root in network_exempt
+	to in networked
+}
