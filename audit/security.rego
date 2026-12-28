@@ -302,6 +302,11 @@ violations contains sprintf("expected one thread for %s/%s", [name, function]) i
 		thread.entry_point.function == function]) != 1
 }
 
+violations contains "modbus_parser imports MMIO" if {
+	some entry in input.compartments.modbus_parser.imports
+	entry.kind == "MMIO"
+}
+
 # The Sonata Ethernet SPI window is 0x80301000..0x80302000. Check overlap
 # as well as ownership so a wider or narrower capability cannot bypass this.
 ethernet_mmio(entry) if {

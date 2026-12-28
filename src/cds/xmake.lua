@@ -23,10 +23,8 @@ compartment("modbus_parser")
     add_files("modbus_parser.cc", path.join(libmodbus, "modbus.c"),
               path.join(libmodbus, "modbus-data.c"))
     add_includedirs(path.join(os.projectdir(), "src/modbus"), libmodbus)
-    add_defines("MODBUS_CHERIOT")
-    -- Keep libmodbus diagnostics on the SDK's fprintf implementation.
-    add_cflags("-fno-builtin-fprintf", {force = true})
-    add_deps("policy_enforcement", "freestanding", "string", "stdio")
+    add_defines("MODBUS_CHERIOT", "MODBUS_DISABLE_STDIO_DIAGNOSTICS")
+    add_deps("policy_enforcement", "freestanding", "string")
 target_end()
 
 compartment("policy_decision")
