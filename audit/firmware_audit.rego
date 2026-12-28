@@ -473,8 +473,14 @@ valid_socket_authority("modbus_shim", entry) if {
 	integer_from_hex_string(entry.contents, 0, 2) == 0 # TCP, zero padding
 	integer_from_hex_string(entry.contents, 2, 2) == 502
 	host := string_from_hex_string(entry.contents, 8)
+	host == data.firmware_deployment.approved_ot_host
 	regex.match("^[A-Za-z0-9.:%-]+$", host)
 	integer_from_hex_string(entry.contents, 4, 4) == count(host) + 1
+}
+
+violations contains "live OT audit requires a deployment profile with an approved OT host" if {
+	endpoint == "modbus_shim"
+	not data.firmware_deployment.approved_ot_host
 }
 
 socket_violations(owners) := unexpected | wrong_count if {

@@ -11,14 +11,15 @@ On Sonata, LED 0 reports read decisions and LED 1 reports write decisions.
 Green means allowed, red means denied, and each indication clears after three
 seconds. Unclassified operations do not light either LED.
 
-After building the HTTPS-enabled Sonata firmware, run this from the repository root with the CHERIoT SDK tools on your path.
+After building the HTTPS-enabled Sonata firmware for the occupancy Pi at `192.168.10.12`, run this from the repository root with the CHERIoT SDK tools on your path.
 
 ```sh
 cheriot-audit \
   --board build/board.json \
   --firmware-report build/cheriot/cheriot/release/modbus_cds_demo.json \
   --module audit/firmware_audit.rego \
-  --query 'data.firmware_audit.allow'
+  --module audit/profiles/occupancy.rego \
+  --query 'data.firmware_audit.external_allow'
 ```
 
 A passing audit returns `true`. For diagnostics, query `sort(data.firmware_audit.violations)` for the gateway rules and `data.rtos.valid` for built-in RTOS checks. CI builds and audits each variant with its own query under `data.firmware_audit`.
@@ -31,6 +32,8 @@ A passing audit returns `true`. For diagnostics, query `sort(data.firmware_audit
 | Sonata Modbus TCP framing | `modbus_tcp_framing_demo` | `framing_allow` |
 | Sonata Modbus TCP proxy | `modbus_tcp_proxy_demo` | `proxy_allow` |
 
+For external HTTPS and the TCP proxy, load one independently reviewed deployment profile. The socket capability's host must match its `approved_ot_host` string exactly. Use `profiles/occupancy.rego` for the Pi at `192.168.10.12`, `profiles/simulator.rego` for the simulator at `192.168.10.11`, and `profiles/ci.rego` for the CI and candidate builds at `192.0.2.10`. To commission another destination, copy a profile and set the approved IP or hostname from the deployment specification. A hostname approval checks the configured name at link time. Sail, framing and simulated OT require no profile.
+
 For a local audit, substitute the target and query from the table. Use the board and firmware reports from the same build directory. The proxy audit requires the TCP ingress to call the parser, the parser to call the policy enforcement point, and the policy enforcement point to call both the policy decision point and egress. Only egress can invoke the OT endpoint. The framing audit requires exactly one enterprise IPv4 listener on port 502 with two slots. It rejects additional socket authorities, including outbound connections, and applies the Sonata Ethernet and sealing-key ownership checks. The Sail audit rejects socket authorities, network sealing keys, and imports for the Sonata Ethernet SPI window or interrupt, regardless of which compartment holds them. CI checks both profiles against modified copies of their linker reports.
 
-The audit checks static authority recorded at link time. The selected TOML policy determines which requests the decision compartment allows at runtime. The proxy CI build uses the controlled-writes policy. Review the configured OT hostname separately to confirm it is the intended device. The shared Ethernet driver and its VLAN handling remain trusted for traffic separation.
+The audit checks static authority recorded at link time. The selected TOML policy determines which requests the decision compartment allows at runtime. The proxy CI build uses the controlled-writes policy. The shared Ethernet driver and its VLAN handling remain trusted for traffic separation.

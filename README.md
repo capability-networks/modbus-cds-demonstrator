@@ -487,7 +487,8 @@ xmake config -c --sdk=/cheriot-tools/ --board=sonata \
 xmake build modbus_tcp_proxy_demo
 /cheriot-tools/bin/cheriot-audit --board build/modbus-tcp-proxy/board.json \
   --firmware-report build/modbus-tcp-proxy/cheriot/cheriot/release/modbus_tcp_proxy_demo.json \
-  --module audit/firmware_audit.rego --query data.firmware_audit.proxy_allow
+  --module audit/firmware_audit.rego --module audit/profiles/simulator.rego \
+  --query data.firmware_audit.proxy_allow
 xmake run modbus_tcp_proxy_demo
 ```
 
