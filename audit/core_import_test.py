@@ -1,4 +1,4 @@
-"""Check core-compartment library import diagnostics against a built proxy report."""
+"""Check core-compartment library and RTOS import diagnostics against a built proxy report."""
 
 import json
 import subprocess
@@ -38,6 +38,21 @@ def main(board, report):
         compartments[owner]["imports"].append(extra)
         label = provider if isinstance(provider, str) else "<missing or invalid>"
         expected.add(f"unexpected library provider for {owner}: {label}")
+
+    # Copy real RTOS imports to core compartments that lack that authority.
+    def service_import(service, function):
+        return next(entry for compartment in compartments.values()
+                    for entry in compartment.get("imports", [])
+                    if entry.get("kind") == "CompartmentExport"
+                    and entry.get("compartment_name") == service
+                    and entry.get("function", "").split("(")[0] == function)
+
+    for owner in ("modbus_parser", "policy_enforcement", "modbus_egress", "policy_decision"):
+        scheduler_call = "futex_wake" if owner == "policy_decision" else "thread_sleep"
+        for service, function in (("scheduler", scheduler_call), ("allocator", "heap_free")):
+            compartments[owner]["imports"].append(service_import(service, function))
+            edge = json.dumps([owner, service, function])
+            expected.add(f"unexpected gateway call: {edge}")
 
     audit_dir = Path(__file__).parent
     with tempfile.NamedTemporaryFile(mode="w", suffix=".json") as modified:

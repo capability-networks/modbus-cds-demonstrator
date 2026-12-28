@@ -236,8 +236,16 @@ allowed_call(edge) if {
 	edge in framing_ingress_calls
 }
 
+# The decision status thread reads the clock and sleeps between LED updates.
+allowed_call(["policy_decision", "scheduler", function]) if {
+	function in {"thread_systemtick_get", "thread_sleep"}
+}
+
+# Keep the existing RTOS service access for the network and endpoint code.
+# New gateway compartments acquire no direct scheduler or allocator imports by default.
 allowed_call([caller, callee, _]) if {
-	caller in gateway_compartments
+	caller in (enterprise | ot | {ingress, "shared_ethernet", "ot_network_start",
+		"network_shim", "modbus_shim", "simulated_ot"})
 	callee in {"scheduler", "allocator"}
 }
 

@@ -290,7 +290,7 @@ jobs:
             exit 1
           fi
           if [ "$AUDIT_RULE" = proxy_allow ]; then
-            PATH="/cheriot-tools/bin:$PATH" python3 audit/library_provider_test.py \
+            PATH="/cheriot-tools/bin:$PATH" python3 audit/core_import_test.py \
               build/board.json "build/cheriot/cheriot/release/$TARGET.json"
           fi
           case "$AUDIT_RULE" in

@@ -9,6 +9,8 @@ CHERIoT Audit checks the linker report for the gateway firmware. The Rego policy
 
 The audit checks direct `LibraryFunction` imports in the four core compartments. Parser, enforcement, and egress may use `freestanding` and `compartment_helpers`. Policy decision may use `locks`. Each provider must match the linked text file recorded for the approved library. This checks provider identity within the linker report; library contents and transitive dependencies are outside this rule.
 
+Parser, enforcement, and egress may import no entry points directly from the scheduler or allocator. Policy decision may import only the scheduler functions `thread_systemtick_get` and `thread_sleep` for its status LEDs. Approved libraries can have their own RTOS dependencies.
+
 For an intentional diagnostic build with egress tracing, add `--module audit/profiles/egress_trace.rego` to the audit command. This permits the SDK `debug` library for egress only. Standard firmware and release CI use the baseline allowlist.
 
 On Sonata, LED 0 reports read decisions and LED 1 reports write decisions.
