@@ -17,7 +17,7 @@ After building the HTTPS-enabled Sonata firmware, run this from the repository r
 cheriot-audit \
   --board build/board.json \
   --firmware-report build/cheriot/cheriot/release/modbus_cds_demo.json \
-  --module audit/security.rego \
+  --module audit/firmware_audit.rego \
   --query 'data.firmware_audit.allow'
 ```
 

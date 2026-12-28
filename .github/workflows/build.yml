@@ -268,7 +268,7 @@ jobs:
             /cheriot-tools/bin/cheriot-audit \
               --board build/board.json \
               --firmware-report "build/cheriot/cheriot/release/$TARGET.json" \
-              --module audit/security.rego \
+              --module audit/firmware_audit.rego \
               --query "$1"
           }
 

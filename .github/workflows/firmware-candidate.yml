@@ -45,7 +45,7 @@ jobs:
           result=$(/cheriot-tools/bin/cheriot-audit \
             --board build/board.json \
             --firmware-report build/cheriot/cheriot/release/modbus_tcp_proxy_demo.json \
-            --module audit/security.rego \
+            --module audit/firmware_audit.rego \
             --query data.firmware_audit.proxy_allow)
           test "$result" = true
       - name: Prepare hashes and build information

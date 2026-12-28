@@ -23,7 +23,7 @@ layers below map onto that path unevenly, which is the point of this file.
 
 ### Compartment authority
 
-`cheriot-audit` evaluates `audit/security.rego` against the linker report of a
+`cheriot-audit` evaluates `audit/firmware_audit.rego` against the linker report of a
 built firmware image. It checks the call graph and capability distribution: which
 compartments may call which, who holds the OT and enterprise socket capabilities,
 that enterprise and OT have separate stacks and sealing keys, that only the
@@ -34,7 +34,7 @@ gateway compartments have no shared-object imports.
 cheriot-audit \
   --board build/board.json \
   --firmware-report build/cheriot/cheriot/release/modbus_cds_demo.json \
-  --module audit/security.rego \
+  --module audit/firmware_audit.rego \
   --query 'data.firmware_audit.allow'
 ```
 
