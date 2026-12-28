@@ -10,6 +10,7 @@ default sail_allow := false
 sail_allow if {
 	data.rtos.valid
 	count(thread_violations({["cds_demo", "demo_start()"]})) == 0
+	count(sail_network_violations) == 0
 	count(object.keys(input.compartments) & (gateway_compartments | {"modbus_tcp_ingress"})) == 0
 }
 
@@ -97,11 +98,8 @@ framing_violations contains sprintf("unexpected framing Ethernet call: %v", [edg
 	caller != "shared_ethernet"
 }
 
-framing_violations contains sprintf("Ethernet MMIO imported by %s", [owner]) if {
-	some [owner, entry] in imports
-	ethernet_mmio(entry)
-	owner != "shared_ethernet"
-}
+framing_violations contains message if some message in sonata_network_violations
+framing_violations contains message if some message in socket_violations({"modbus_tcp_ingress"})
 
 framing_violations contains message if {
 	some message in thread_violations(enterprise_threads | sonata_support_threads |
@@ -333,14 +331,14 @@ ethernet_mmio(entry) if {
 	entry.start + entry.length > 2150633472
 }
 
-violations contains sprintf("Ethernet MMIO imported by %s", [owner]) if {
+sonata_network_violations contains sprintf("Ethernet MMIO imported by %s", [owner]) if {
 	some imported in imports
 	[owner, entry] := imported
 	ethernet_mmio(entry)
 	owner != "shared_ethernet"
 }
 
-violations contains "shared_ethernet lacks the Sonata Ethernet SPI capability" if {
+sonata_network_violations contains "shared_ethernet lacks the Sonata Ethernet SPI capability" if {
 	count([entry | some entry in input.compartments.shared_ethernet.imports
 		ethernet_mmio(entry)
 		entry.start == 2150633472
@@ -378,7 +376,7 @@ ethernet_interrupt(entry) if {
 	integer_from_hex_string(entry.contents, 0, 2) == 2
 }
 
-violations contains sprintf("Ethernet interrupt capability imported by %s", [owner]) if {
+sonata_network_violations contains sprintf("Ethernet interrupt capability imported by %s", [owner]) if {
 	some imported in imports
 	[owner, entry] := imported
 	ethernet_interrupt(entry)
@@ -394,7 +392,7 @@ allowed_ethernet_interrupt("randombytes", entry) if {
 	integer_from_hex_string(entry.contents, 2, 2) == 1 # wait only
 }
 
-violations contains "shared_ethernet lacks the Ethernet interrupt capability" if {
+sonata_network_violations contains "shared_ethernet lacks the Ethernet interrupt capability" if {
 	count([entry | some entry in input.compartments.shared_ethernet.imports
 		ethernet_interrupt(entry)
 		allowed_ethernet_interrupt("shared_ethernet", entry)]) == 0
@@ -416,18 +414,38 @@ network_key_owners := {
 	"__export.sealing_type.OTTCPIP.Socket": "OTTCPIP",
 }
 
-violations contains sprintf("network sealing key imported by %s: %s", [owner, entry.export_symbol]) if {
+sonata_network_violations contains sprintf("network sealing key imported by %s: %s", [owner, entry.export_symbol]) if {
 	some imported in imports
 	[owner, entry] := imported
 	expected_owner := network_key_owners[entry.export_symbol]
 	owner != expected_owner
 }
 
-socket_authorities contains [owner, entry] if {
-	some imported in imports
-	[owner, entry] := imported
+network_key_names := {"NetworkBindKey", "NetworkConnectionKey", "Socket"}
+
+socket_authority(entry) if {
 	entry.kind == "SealedObject"
-	entry.sealing_type.key in {"NetworkBindKey", "NetworkConnectionKey", "Socket"}
+	entry.sealing_type.key in network_key_names
+}
+
+sail_network_violations contains message if some message in socket_violations(set())
+
+sail_network_violations contains sprintf("network sealing key imported by %s: %s", [owner, symbol]) if {
+	some [owner, entry] in imports
+	symbol := entry.export_symbol
+	startswith(symbol, "__export.sealing_type.")
+	some key in network_key_names
+	endswith(symbol, concat("", [".", key]))
+}
+
+sail_network_violations contains sprintf("Ethernet capability imported by %s", [owner]) if {
+	some [owner, entry] in imports
+	ethernet_mmio(entry)
+}
+
+sail_network_violations contains sprintf("Ethernet interrupt capability imported by %s", [owner]) if {
+	some [owner, entry] in imports
+	ethernet_interrupt(entry)
 }
 
 valid_socket_authority("https_ingress", entry) if {
@@ -459,18 +477,25 @@ valid_socket_authority("modbus_shim", entry) if {
 	integer_from_hex_string(entry.contents, 4, 4) == count(host) + 1
 }
 
-violations contains sprintf("unexpected socket authority: %s/%s/%s",
-	[owner, entry.sealing_type.compartment, entry.sealing_type.key]) if {
-	some authority in socket_authorities
-	[owner, entry] := authority
-	not valid_socket_authority(owner, entry)
+socket_violations(owners) := unexpected | wrong_count if {
+	unexpected := {sprintf("unexpected socket authority: %s/%s/%s",
+		[owner, entry.sealing_type.compartment, entry.sealing_type.key]) |
+		some [owner, entry] in imports
+		socket_authority(entry)
+		not permitted_socket_authority(owners, owner, entry)}
+	wrong_count := {sprintf("expected one socket authority for %s", [owner]) |
+		some owner in owners
+		count([1 | some entry in input.compartments[owner].imports
+			socket_authority(entry)]) != 1}
 }
 
-violations contains sprintf("expected one socket authority for %s", [owner]) if {
-	some owner in {ingress, endpoint} - {"simulated_ot"}
-	count([authority | some authority in socket_authorities
-		authority[0] == owner]) != 1
+permitted_socket_authority(owners, owner, entry) if {
+	owner in owners
+	valid_socket_authority(owner, entry)
 }
+
+violations contains message if some message in sonata_network_violations
+violations contains message if some message in socket_violations({ingress, endpoint} - {"simulated_ot"})
 
 # Start at direct callees so each reachable path includes at least one call.
 call_graph[caller] contains callee if {

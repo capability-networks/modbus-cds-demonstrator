@@ -275,6 +275,17 @@ jobs:
           result=$(audit "data.firmware_audit.$AUDIT_RULE")
           echo "Policy result: $result"
           if [ "$result" != true ]; then
-            audit '{"rtos_valid": data.rtos.valid, "endpoint": data.firmware_audit.endpoint, "violations": sort(data.firmware_audit.violations)}'
+            case "$AUDIT_RULE" in
+              framing_allow) audit 'sort(data.firmware_audit.framing_violations)' ;;
+              sail_allow) audit 'sort(data.firmware_audit.sail_network_violations)' ;;
+              *) audit 'sort(data.firmware_audit.violations)' ;;
+            esac
+            audit 'data.rtos.valid'
             exit 1
           fi
+          case "$AUDIT_RULE" in
+            sail_allow|framing_allow)
+              PATH="/cheriot-tools/bin:$PATH" python3 audit/network_authority_test.py \
+                "${AUDIT_RULE%_allow}" build/board.json "build/cheriot/cheriot/release/$TARGET.json"
+              ;;
+          esac
