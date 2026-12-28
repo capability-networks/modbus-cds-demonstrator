@@ -289,6 +289,10 @@ jobs:
             audit 'data.rtos.valid'
             exit 1
           fi
+          if [ "$AUDIT_RULE" = proxy_allow ]; then
+            PATH="/cheriot-tools/bin:$PATH" python3 audit/library_provider_test.py \
+              build/board.json "build/cheriot/cheriot/release/$TARGET.json"
+          fi
           case "$AUDIT_RULE" in
             external_allow|proxy_allow)
               # The same firmware must fail with a different peer or no approval.

@@ -126,6 +126,38 @@ imports contains [owner, entry] if {
 	some entry in section.imports
 }
 
+# Library imports execute within the caller's trust boundary. Resolve the
+# provider against its linked text input so build-directory names may vary.
+buffer_libraries := {"freestanding", "compartment_helpers"}
+
+egress_libraries := buffer_libraries | {"debug"} if data.firmware_diagnostics.egress_trace
+else := buffer_libraries
+
+core_library_providers := {
+	"modbus_parser": buffer_libraries,
+	"policy_enforcement": buffer_libraries,
+	"policy_decision": {"locks"},
+	"modbus_egress": egress_libraries,
+}
+
+allowed_library_provider(owner, entry) if {
+	some provider in core_library_providers[owner]
+	some section in input.compartments[provider].code.inputs
+	section.section_name == ".text"
+	section.file == entry.provided_by
+}
+
+reported_library_provider(entry) := entry.provided_by if is_string(entry.provided_by)
+else := "<missing or invalid>"
+
+violations contains concat("", ["unexpected library provider for ", owner, ": ", provider]) if {
+	some [owner, entry] in imports
+	core_library_providers[owner]
+	entry.kind == "LibraryFunction"
+	not allowed_library_provider(owner, entry)
+	provider := reported_library_provider(entry)
+}
+
 calls contains [owner, entry.compartment_name, function] if {
 	some imported in imports
 	[owner, entry] := imported
