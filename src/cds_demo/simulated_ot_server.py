@@ -134,8 +134,8 @@ def main() -> None:
         help="store the confidence threshold written to holding register 1",
     )
     occupancy.add_argument(
-        "--occupancy", type=int, choices=(0, 1),
-        help="set holding register 0 to a synthetic occupancy value for a path test",
+        "--occupancy", type=int,
+        help="set the synthetic occupancy register (0..65535, including values the gateway should withhold)",
     )
     parser.add_argument("--debug", action="store_true", help="log Modbus connections and frames")
     args = parser.parse_args()
@@ -149,7 +149,10 @@ def main() -> None:
     # ModbusDeviceContext adds one to the zero-based wire address.
     values = list(INITIAL_REGISTERS)
     if args.occupancy is not None:
+        if not 0 <= args.occupancy <= 65535:
+            parser.error("--occupancy must fit a 16-bit register")
         values[0] = args.occupancy
+        values[1] = 600
     registers = ModbusSequentialDataBlock(1, values)
     device = ModbusDeviceContext(
         co=ModbusSequentialDataBlock(1, [True, False] * 8),

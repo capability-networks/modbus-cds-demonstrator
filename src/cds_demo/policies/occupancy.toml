@@ -14,3 +14,16 @@ last_register = 1
 max_quantity = 1
 min_value = 0
 max_value = 1000
+
+[release.holding_registers]
+default = "deny"
+
+[[release.holding_registers.allow]]
+register = 0
+min_value = 0
+max_value = 1
+
+[[release.holding_registers.allow]]
+register = 1
+min_value = 0
+max_value = 1000

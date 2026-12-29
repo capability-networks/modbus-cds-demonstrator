@@ -392,6 +392,15 @@ registers and 0–1 for coils). All values in a multi-write and the entire
 address range must match one rule before the request goes to OT. Limits
 on read rules are rejected during the build.
 
+For holding-register replies, the optional `[release.holding_registers]` section
+requires `default = "deny"`. It accepts up to 64 `[[release.holding_registers.allow]]`
+entries, each with one unique `register` and inclusive `min_value` and `max_value`.
+Every register in the reply must pass its own rule before any values are released.
+An empty allowlist withholds every holding-register read. Omitting the section
+preserves default-allow release after egress validation. See the
+[occupancy profile](src/cds_demo/policies/occupancy.toml) and its
+[synthetic reply test](src/cds_demo/occupancy.md#demonstrate-a-withheld-reply).
+
 To exercise the four address spaces, select
 `--gateway-policy=src/cds_demo/policies/read-spaces.toml` and run:
 

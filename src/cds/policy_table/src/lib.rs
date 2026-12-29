@@ -20,6 +20,37 @@ unsafe extern "C" fn modbus_table_allow(
     allows(RULES, function, start, quantity, values)
 }
 
+struct ReleaseRule {
+    register: u16,
+    min: u16,
+    max: u16,
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn modbus_table_release_holding(
+    start: u16,
+    quantity: u16,
+    values: *const [u16; 125],
+) -> bool {
+    let Some(rules) = HOLDING_RELEASE else {
+        return true;
+    };
+    // Enforcement supplies a bounded, read-only ModbusReply with 125 value slots.
+    let values = unsafe { &*values };
+    let Some(reply) = values.get(..usize::from(quantity)) else {
+        return false;
+    };
+    !reply.is_empty()
+        && reply.iter().enumerate().all(|(offset, &value)| {
+            let Some(register) = start.checked_add(offset as u16) else {
+                return false;
+            };
+            rules
+                .iter()
+                .any(|rule| rule.register == register && (rule.min..=rule.max).contains(&value))
+        })
+}
+
 #[cfg(target_os = "cheriotrtos")]
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {

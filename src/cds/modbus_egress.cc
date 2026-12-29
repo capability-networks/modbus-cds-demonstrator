@@ -1,6 +1,6 @@
 #include "modbus_egress.h"
 
-#include "modbus_buffer.hh"
+#include <modbus_buffer.hh>
 #include "modbus_ot_endpoint.h"
 
 #ifdef GATEWAY_MODBUS_TRACE
