@@ -30,6 +30,9 @@ jobs:
       - name: Test Rust policy evaluator
         run: cargo test --locked --manifest-path src/cds/policy_table/Cargo.toml
 
+      - name: Test compiled reply policies through gateway enforcement
+        run: python3 src/cds_demo/reply_release_host_test.py
+
   kani-policy-proofs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

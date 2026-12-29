@@ -12,6 +12,29 @@ struct Policy {
     default: DefaultDecision,
     #[serde(default)]
     allow: Vec<Rule>,
+    release: Option<Release>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Release {
+    holding_registers: HoldingRegisterRelease,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HoldingRegisterRelease {
+    default: DefaultDecision,
+    #[serde(default)]
+    allow: Vec<RegisterRelease>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegisterRelease {
+    register: u16,
+    min_value: u16,
+    max_value: u16,
 }
 
 #[derive(Deserialize)]
@@ -72,6 +95,7 @@ fn compile(source: &str) -> Result<String, Box<dyn Error>> {
         version,
         default: DefaultDecision::Deny,
         allow,
+        release,
     } = toml::from_str(source)?;
     if version != 1 {
         return Err(format!("unsupported policy version {version}").into());
@@ -119,6 +143,46 @@ fn compile(source: &str) -> Result<String, Box<dyn Error>> {
         )?;
     }
     generated.push_str("];\n");
+    if let Some(release) = release {
+        let HoldingRegisterRelease {
+            default: DefaultDecision::Deny,
+            mut allow,
+        } = release.holding_registers;
+        if allow.len() > MAX_RULES {
+            return Err(format!(
+                "at most {MAX_RULES} holding-register release rules are supported"
+            )
+            .into());
+        }
+        allow.sort_by_key(|rule| rule.register);
+        generated.push_str("const HOLDING_RELEASE: Option<&[ReleaseRule]> = Some(&[\n");
+        let mut previous = None;
+        for rule in allow {
+            if previous == Some(rule.register) {
+                return Err(format!(
+                    "duplicate holding-register release rule for {}",
+                    rule.register
+                )
+                .into());
+            }
+            if rule.min_value > rule.max_value {
+                return Err(format!(
+                    "reversed release value range for register {}",
+                    rule.register
+                )
+                .into());
+            }
+            writeln!(
+                generated,
+                "    ReleaseRule {{ register: {}, min: {}, max: {} }},",
+                rule.register, rule.min_value, rule.max_value
+            )?;
+            previous = Some(rule.register);
+        }
+        generated.push_str("]);\n");
+    } else {
+        generated.push_str("const HOLDING_RELEASE: Option<&[ReleaseRule]> = None;\n");
+    }
     Ok(generated)
 }
 

@@ -56,7 +56,7 @@ on the Pi to remove the demo containers and their latest sample.
 
 ## Synthetic path test
 
-Use a synthetic occupancy value to check the Pi → Sonata → enterprise path before connecting inference. Unit 1, function 3, holding register 0 contains either 0 (clear) or 1 (occupied). The policy allows reads of registers 0–1 and a single-register write to register 1 only when its value is 0–1000. This test checks address selection and forwarding. After successful egress, the gateway asks the policy compartment to authorise release of the reply for the approved operation. The initial release policy allows all validated replies, including out-of-range occupancy values. A release denial withholds the reply payload; a write may already have taken effect on the OT device.
+Use a synthetic occupancy value to check the Pi → Sonata → enterprise path before connecting inference. Unit 1, function 3, holding register 0 contains either 0 (clear) or 1 (occupied). The policy allows reads of registers 0–1 and a single-register write to register 1 only when its value is 0–1000. The occupancy profile’s `[release.holding_registers]` section defaults to deny. For each reply value the gateway looks up its register address: register 0 permits 0–1, and register 1 permits 0–1000. If any value falls outside its range or has no rule, the gateway withholds the whole reply. Profiles without this section retain default-allow release. Write acknowledgements and device errors keep their existing behaviour.
 
 ## Pi host
 
@@ -107,6 +107,16 @@ printf '\003\000\000\000\001' | gateway_read | od -An -tx1
 ```
 
 Expect `03 02 00 00`. On the Pi, press Ctrl-C and run `serve_occupancy 1`. Repeat the same Mac read and expect `03 02 00 01`. The change confirms the value came from the Pi. If the Pi server is stopped, the read should fail instead of returning either occupancy value.
+
+### Demonstrate a withheld reply
+
+The synthetic server sets confidence to 600. With `serve_occupancy 1`, read both registers:
+
+```sh
+printf '\003\000\000\000\002' | gateway_read | od -An -tx1
+```
+
+Expect `03 04 00 01 02 58` (occupied, 600). Restart the synthetic server with `serve_occupancy 7` to return a valid Modbus register containing a headcount. Repeat both the single-register and two-register reads. For both, curl reports HTTP 403 and emits no register values. The pair `[7, 600]` is withheld in full. The native Modbus proxy built with the same occupancy policy returns exception PDU `83 02` for these denied reads. Restart with `serve_occupancy 0` to restore the normal response.
 
 ## Change the detector threshold
 

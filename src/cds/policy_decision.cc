@@ -114,6 +114,9 @@ void policy_decision_status()
 extern "C" bool modbus_table_allow(uint8_t function, uint16_t start,
                                    uint16_t quantity, const uint16_t *values);
 
+extern "C" bool modbus_table_release_holding(uint16_t start, uint16_t quantity, const uint16_t *values);
+
+static_assert(ModbusReply::MaxReadRegisters == 125);
 static_assert(ModbusOperation::MaxWriteRegisters == 123);
 static_assert(ModbusOperation::CoilWordBits == 16);
 #endif
@@ -136,8 +139,21 @@ ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
     return decision;
 }
 
-ModbusPolicyDecision modbus_policy_release_reply(const ModbusOperation *, const ModbusReply *)
+ModbusPolicyDecision modbus_policy_release_reply(const ModbusOperation *operation, const ModbusReply *reply)
 {
-    // The initial release policy permits every reply that passes egress validation.
+#ifdef GATEWAY_POLICY_TABLE
+    if (operation->kind == ModbusOperationKind::ReadHoldingRegisters)
+    {
+        if (reply->kind != operation->kind || reply->function != operation->function ||
+            reply->start != operation->start || reply->quantity != operation->quantity ||
+            !modbus_table_release_holding(reply->start, reply->quantity, reply->values))
+        {
+            return ModbusPolicyDecision::Deny;
+        }
+    }
+#else
+    (void)operation;
+    (void)reply;
+#endif
     return ModbusPolicyDecision::Allow;
 }

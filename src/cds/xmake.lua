@@ -65,6 +65,7 @@ function add_modbus_egress(endpoint)
     compartment("modbus_egress")
         set_default(false)
         add_files(path.join(gatewayDir, "modbus_egress.cc"))
+        add_includedirs(gatewayDir)
         add_defines('MODBUS_OT_ENDPOINT_COMPARTMENT="' .. endpoint .. '"')
         add_deps(endpoint, "freestanding", "compartment_helpers")
         if has_config("gateway-network-trace") or has_config("gateway-modbus-tcp-trace") then
