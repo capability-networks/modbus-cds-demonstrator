@@ -166,6 +166,7 @@ flow := {
 	[ingress, "modbus_parser", "modbus_parse_and_execute"],
 	["modbus_parser", "policy_enforcement", "modbus_enforce_operation"],
 	["policy_enforcement", "policy_decision", "modbus_policy_decide"],
+	["policy_enforcement", "policy_decision", "modbus_policy_release_reply"],
 	["policy_enforcement", "modbus_egress", "modbus_egress_execute"],
 	["modbus_egress", endpoint, "modbus_ot_execute"],
 }

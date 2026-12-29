@@ -51,6 +51,11 @@ ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *op)
     return approved ? ModbusPolicyDecision::Allow : ModbusPolicyDecision::Deny;
 }
 
+ModbusPolicyDecision modbus_policy_release_reply(const ModbusOperation *, const ModbusReply *)
+{
+    return ModbusPolicyDecision::Allow;
+}
+
 int modbus_egress_execute(const ModbusOperation *op, ModbusReply *)
 {
     ++egress_calls;

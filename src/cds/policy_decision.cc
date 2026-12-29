@@ -135,3 +135,9 @@ ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
 #endif
     return decision;
 }
+
+ModbusPolicyDecision modbus_policy_release_reply(const ModbusOperation *, const ModbusReply *)
+{
+    // The initial release policy permits every reply that passes egress validation.
+    return ModbusPolicyDecision::Allow;
+}

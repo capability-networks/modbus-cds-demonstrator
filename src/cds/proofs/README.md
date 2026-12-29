@@ -48,7 +48,7 @@ this directory to a firmware include path.
 
 ## What the proof establishes
 
-`dispatch.cpp` stubs `modbus_policy_decide` and `modbus_egress_execute`, so only
+`dispatch.cpp` stubs both policy decisions and `modbus_egress_execute`, so only
 the enforcement point is under test. `main()` either builds one concrete
 legitimate pump write or scrambles the whole `ModbusOperation` with
 `__CPROVER_havoc_object`, and the policy stub scrambles the caller's buffer again
@@ -92,7 +92,7 @@ decision stub always denies, so every path must stop before egress.
 
 ### Return codes for the pump write
 
-`return_code.cpp` varies the three claim outcomes, the policy verdict and the
+`return_code.cpp` varies the three claim outcomes, both policy verdicts and the
 entire integer egress result independently. It checks register 15 with value
 4128 using both the valid single-register quantity and a malformed quantity of
 two. The first applicable row determines the outcome.
@@ -105,8 +105,11 @@ two. The first applicable row determines the outcome.
 | Pre-dispatch reply claim fails | `-EINVAL` | 0 |
 | Egress returns `-EBADMSG` | `-EPROTO` | 1 |
 | Egress returns any other nonzero result | Original result | 1 |
-| Egress succeeds and final reply claim fails | `-EINVAL` | 1 |
+| Egress succeeds and release policy denies | `-EACCES` | 1 |
+| Release policy allows and final reply claim fails | `-EINVAL` | 1 |
 | All stages succeed | 0 | 1 |
+
+For this write the harness also checks that release reviews the dispatched operation and its returned reply exactly once after successful egress. On any failure, every byte in the caller’s reply buffer retains its initial value.
 
 ### Do not read the property count as coverage
 

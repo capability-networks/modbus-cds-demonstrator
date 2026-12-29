@@ -80,7 +80,7 @@ With successful buffer claims, a separate harness checks that policy receives
 exactly the admissible shapes across all eight supported operation kinds and
 the restricted unclassified form. Another harness checks the return code and dispatch count for a pump write to
 register 15 and its malformed two-register variant, across buffer-claim failures,
-both policy verdicts and every integer egress result. The proof assumes the
+independent request and release verdicts and every integer egress result. It checks that release denial withholds the reply after dispatch. The proof assumes the
 CHERI capability operations behave as modelled. Policy correctness, concurrent
 execution and OT device behaviour require
 separate evidence. [Harness details and mutation checks](src/cds/proofs/README.md)

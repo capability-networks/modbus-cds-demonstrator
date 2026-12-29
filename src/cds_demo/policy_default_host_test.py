@@ -33,6 +33,10 @@ int main()
     otherRead.quantity = 1;
     if (modbus_policy_decide(&otherRead) != ModbusPolicyDecision::Deny)
         return 3;
+    ModbusReply reply{};
+    reply.values[0] = 7;
+    if (modbus_policy_release_reply(&read, &reply) != ModbusPolicyDecision::Allow)
+        return 4;
     return 0;
 }
 """

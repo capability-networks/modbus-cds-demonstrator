@@ -152,6 +152,13 @@ int modbus_enforce_operation(const ModbusOperation *input, ModbusReply *reply)
         // A malformed reply is an endpoint failure, distinct from a bad PDU.
         return result == -EBADMSG ? -EPROTO : result;
     }
+
+    const ModbusReply *policyReply = static_cast<const ModbusReply *>(cheri_permissions_and(
+      cheri_bounds_set(&response, sizeof(response)), CHERI_PERM_LOAD));
+    if (modbus_policy_release_reply(policyInput, policyReply) != ModbusPolicyDecision::Allow)
+    {
+        return -EACCES;
+    }
     if (!modbus_claim_buffer<CHERI::Permission::Store>(reply, sizeof(response)))
     {
         return -EINVAL;

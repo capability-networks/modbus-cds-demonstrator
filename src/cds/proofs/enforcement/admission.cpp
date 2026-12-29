@@ -15,6 +15,12 @@ ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *)
     return ModbusPolicyDecision::Deny;
 }
 
+ModbusPolicyDecision modbus_policy_release_reply(const ModbusOperation *, const ModbusReply *)
+{
+    __CPROVER_assert(false, "denied operation cannot reach reply policy");
+    return ModbusPolicyDecision::Deny;
+}
+
 int modbus_egress_execute(const ModbusOperation *, ModbusReply *)
 {
     __CPROVER_assert(false, "admission alone cannot trigger dispatch");

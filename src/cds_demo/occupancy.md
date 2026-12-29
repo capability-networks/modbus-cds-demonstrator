@@ -56,7 +56,7 @@ on the Pi to remove the demo containers and their latest sample.
 
 ## Synthetic path test
 
-Use a synthetic occupancy value to check the Pi → Sonata → enterprise path before connecting inference. Unit 1, function 3, holding register 0 contains either 0 (clear) or 1 (occupied). The policy allows reads of registers 0–1 and a single-register write to register 1 only when its value is 0–1000. This test checks address selection and forwarding. It does not establish that Sonata rejects an out-of-range response value.
+Use a synthetic occupancy value to check the Pi → Sonata → enterprise path before connecting inference. Unit 1, function 3, holding register 0 contains either 0 (clear) or 1 (occupied). The policy allows reads of registers 0–1 and a single-register write to register 1 only when its value is 0–1000. This test checks address selection and forwarding. After successful egress, the gateway asks the policy compartment to authorise release of the reply for the approved operation. The initial release policy allows all validated replies, including out-of-range occupancy values. A release denial withholds the reply payload; a write may already have taken effect on the OT device.
 
 ## Pi host
 
