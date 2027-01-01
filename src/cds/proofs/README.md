@@ -36,6 +36,7 @@ enforcement/
   admission.cpp   normalised operation shapes admitted to policy
   dispatch.cpp    approval and dispatch integrity harness
   return_code.cpp return codes and call counts for a pump write
+  holding_reply.cpp request/reply correlation and release of holding-register reads
   shim/           headers that replace the firmware's, for the proof build only
     compartment.h       defines __cheri_compartment() away
     modbus_buffer.hh    models modbus_claim_buffer and the CHERI builtins

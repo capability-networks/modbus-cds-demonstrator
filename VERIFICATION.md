@@ -50,13 +50,15 @@ unauthorised operation is invisible to this audit.
 
 ### Rule evaluation
 
-Twelve `#[kani::proof]` harnesses in `src/cds/policy_table/src/proofs.rs`, run as
+Thirteen `#[kani::proof]` harnesses in `src/cds/policy_table/src/proofs.rs`, run as
 a CI matrix, each against a specific TOML table from `src/cds_demo/policies/`.
 They prove the Rust evaluator matches a written specification: that a single rule
 matches exactly its address space and span, that two rules combine without
 widening, that a packed coil write checks every requested bit, that an empty table
 denies everything, and that extending a table allows exactly the prior or the new
-match. Results upload as SARIF to code scanning under `kani/<scan>`.
+match. The occupancy release harness checks the compiled holding-register policy for
+every start address, quantity and reply value. A two-register read must satisfy both
+the occupancy and confidence limits. Results upload as SARIF to code scanning under `kani/<scan>`.
 
 **Covers:** the decision function's semantics for the shipped tables. **Does not
 cover:** the C++ that calls it, or the FFI boundary between them.
@@ -81,7 +83,10 @@ With successful buffer claims, a separate harness checks that policy receives
 exactly the admissible shapes across all eight supported operation kinds and
 the restricted unclassified form. Another harness checks the return code and dispatch count for a pump write to
 register 15 and its malformed two-register variant, across buffer-claim failures,
-independent request and release verdicts and every integer egress result. It checks that release denial withholds the reply after dispatch. The proof assumes the
+independent request and release verdicts and every integer egress result. It checks that release denial withholds the reply after dispatch. A holding-register harness runs the production decision and enforcement code with
+a symbolic value-policy verdict. It checks that kind, function, address and quantity
+must match the admitted read, and that denial preserves every caller reply byte.
+The proof assumes the
 CHERI capability operations behave as modelled. Policy correctness, concurrent
 execution and OT device behaviour require
 separate evidence. [Harness details and mutation checks](src/cds/proofs/README.md)
