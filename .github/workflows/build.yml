@@ -46,6 +46,9 @@ jobs:
           - scan: occupancy
             policy: occupancy
             harness: occupancy_allows_only_defined_reads_and_confidence_writes
+          - scan: occupancy-release
+            policy: occupancy
+            harness: occupancy_releases_exactly_permitted_holding_values
           - scan: pump
             policy: controlled-writes
             harness: pump_allows_only_controlled_modbus_operations

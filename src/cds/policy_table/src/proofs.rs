@@ -15,6 +15,24 @@ fn occupancy_allows_only_defined_reads_and_confidence_writes() {
 }
 
 #[kani::proof]
+#[kani::unwind(5)]
+fn occupancy_releases_exactly_permitted_holding_values() {
+    let start = kani::any::<u16>();
+    let quantity = kani::any::<u16>();
+    let values = kani::any::<[u16; 125]>();
+
+    let expected = match (start, quantity) {
+        (0, 1) => values[0] <= 1,
+        (1, 1) => values[0] <= 1000,
+        (0, 2) => values[0] <= 1 && values[1] <= 1000,
+        _ => false,
+    };
+    // The FFI entry point expects a live array of 125 register values.
+    let released = unsafe { super::modbus_table_release_holding(start, quantity, &values) };
+    assert_eq!(released, expected);
+}
+
+#[kani::proof]
 #[kani::unwind(8)]
 fn pump_allows_only_controlled_modbus_operations() {
     let function = kani::any::<u8>();

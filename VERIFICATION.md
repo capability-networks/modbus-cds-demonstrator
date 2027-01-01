@@ -50,13 +50,15 @@ unauthorised operation is invisible to this audit.
 
 ### Rule evaluation
 
-Twelve `#[kani::proof]` harnesses in `src/cds/policy_table/src/proofs.rs`, run as
+Thirteen `#[kani::proof]` harnesses in `src/cds/policy_table/src/proofs.rs`, run as
 a CI matrix, each against a specific TOML table from `src/cds_demo/policies/`.
 They prove the Rust evaluator matches a written specification: that a single rule
 matches exactly its address space and span, that two rules combine without
 widening, that a packed coil write checks every requested bit, that an empty table
 denies everything, and that extending a table allows exactly the prior or the new
-match. Results upload as SARIF to code scanning under `kani/<scan>`.
+match. The occupancy release harness checks the compiled holding-register policy for
+every start address, quantity and reply value. A two-register read must satisfy both
+the occupancy and confidence limits. Results upload as SARIF to code scanning under `kani/<scan>`.
 
 **Covers:** the decision function's semantics for the shipped tables. **Does not
 cover:** the C++ that calls it, or the FFI boundary between them.
