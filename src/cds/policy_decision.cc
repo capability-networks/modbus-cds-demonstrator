@@ -116,9 +116,9 @@ extern "C" bool modbus_table_allow(uint8_t function, uint16_t start,
 
 extern "C" bool modbus_table_release_holding(uint16_t start, uint16_t quantity, const uint16_t *values);
 
-static_assert(ModbusReply::MaxReadRegisters == 125);
-static_assert(ModbusOperation::MaxWriteRegisters == 123);
-static_assert(ModbusOperation::CoilWordBits == 16);
+static_assert(ModbusReply::MaxReadRegisters == 125, "MaxReadRegisters must match the Rust policy ABI");
+static_assert(ModbusOperation::MaxWriteRegisters == 123, "MaxWriteRegisters must match the Rust policy ABI");
+static_assert(ModbusOperation::CoilWordBits == 16, "CoilWordBits must match the Rust policy ABI");
 #endif
 
 ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
@@ -129,7 +129,7 @@ ModbusPolicyDecision modbus_policy_decide(const ModbusOperation *operation)
 #else
     const bool allowed = operation->kind == ModbusOperationKind::ReadHoldingRegisters;
 #endif
-    const auto decision = allowed ? ModbusPolicyDecision::Allow : ModbusPolicyDecision::Deny;
+    const ModbusPolicyDecision decision = allowed ? ModbusPolicyDecision::Allow : ModbusPolicyDecision::Deny;
 #ifdef GATEWAY_POLICY_LEDS
     record_status(operation->kind, decision);
 #endif
